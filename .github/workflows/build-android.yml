@@ -21,19 +21,6 @@ jobs:
       - name: Install matching Android build tools
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Check debug signing inputs
-        env:
-          HOME: /root
-        run: |
-          set -euo pipefail
-          DEBUG_KEYSTORE=/root/debug.keystore
-          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
-          echo "Android SDK: $ANDROID_HOME"
-          ls -l "$DEBUG_KEYSTORE" "$APKSIGNER"
-          test -s "$DEBUG_KEYSTORE"
-          test -x "$APKSIGNER"
-          keytool -list -keystore "$DEBUG_KEYSTORE" -storepass android
-
       - name: Import Godot project
         env:
           HOME: /root
@@ -85,9 +72,6 @@ jobs:
       - name: Export signed debug APK
         env:
           HOME: /root
-          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/debug.keystore
-          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           set +e
           set -u
@@ -110,10 +94,17 @@ jobs:
         run: |
           set -euo pipefail
           APK_FILE=build/android/ChaosDistrict-v0.1-debug.apk
-          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          APK_SIGNER_DIR="${ANDROID_HOME:-/usr/lib/android-sdk}/build-tools"
+          APKSIGNER="$(command -v apksigner || true)"
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER="$(find "$APK_SIGNER_DIR" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
           LOG_FILE=/tmp/chaos-apksigner-verify.log
           test -s "$APK_FILE"
-          test -x "$APKSIGNER"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::Android apksigner was not found"
+            exit 1
+          fi
           if ! "$APKSIGNER" verify --verbose --print-certs "$APK_FILE" > "$LOG_FILE" 2>&1; then
             cat "$LOG_FILE"
             echo "::error::APK signature verification failed"
