@@ -512,7 +512,7 @@ func _nearest_opposing_npc(npc, max_distance: float):
 	for other in npcs:
 		if other == npc or other.dead:
 			continue
-		var opposing := (npc.team == "police" and other.team == "gang") or (npc.team == "gang" and other.team == "police")
+		var opposing: bool = (npc.team == "police" and other.team == "gang") or (npc.team == "gang" and other.team == "police")
 		if not opposing:
 			continue
 		var distance: float = npc.pos.distance_to(other.pos)
