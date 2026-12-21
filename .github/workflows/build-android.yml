@@ -32,10 +32,16 @@ jobs:
         env:
           HOME: /root
         run: |
-          set -euo pipefail
-          godot --headless --path . --script res://tests/smoke_test.gd 2>&1 | tee /tmp/chaos-smoke.log
-          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:' /tmp/chaos-smoke.log; then
-            echo "::error::Headless gameplay smoke test reported an error"
+          set -uo pipefail
+          LOG_FILE=/tmp/chaos-smoke.log
+          godot --headless --path . --script res://tests/smoke_test.gd > "$LOG_FILE" 2>&1
+          STATUS=$?
+          cat "$LOG_FILE"
+          if [ "$STATUS" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:' "$LOG_FILE"; then
+            grep -E 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:|ERROR:' "$LOG_FILE" | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            echo "::error::Headless gameplay smoke test failed with exit code $STATUS"
             exit 1
           fi
 
