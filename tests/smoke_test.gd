@@ -164,6 +164,46 @@ func _run() -> void:
 		push_error("SMOKE_TEST: Ram vehicle damage was not applied")
 		get_tree().quit(1)
 		return
+	# Drive the real player/vehicle update into a wall and verify the collision
+	# remains solid while the ram damages both the wall and the vehicle.
+	if main.city.buildings.size() < 2 or main.city.vehicles.is_empty():
+		push_error("SMOKE_TEST: Driving ram test needs a building and vehicle")
+		get_tree().quit(1)
+		return
+	var driven_building: Dictionary = main.city.buildings[1]
+	driven_building["destroyed"] = false
+	driven_building["hp"] = 10.0
+	var driven_rect: Rect2 = driven_building["rect"]
+	var from_pos := Vector2(driven_rect.position.x - 30.0, driven_rect.get_center().y)
+	var driven_data: Dictionary = main.city.vehicles[0]
+	driven_data["pos"] = from_pos
+	driven_data["angle"] = 0.0
+	driven_data["hp"] = 100.0
+	driven_data["max_hp"] = 100.0
+	driven_data["destroyed"] = false
+	driven_data["occupied"] = false
+	driven_data["driver"] = ""
+	driven_data["autonomous"] = false
+	main.current_building_index = -1
+	main.current_vehicle = VehicleScript.new(driven_data)
+	main.current_vehicle.enter()
+	main.city.enter_vehicle(driven_data)
+	main.current_vehicle_index = 0
+	main.player.pos = from_pos
+	main.current_vehicle.speed = 220.0
+	main.touch_move = Vector2(0, -1)
+	main._update_player(0.05)
+	main.touch_move = Vector2.ZERO
+	var final_vehicle_pos: Vector2 = driven_data["pos"]
+	if final_vehicle_pos.distance_to(from_pos) > 0.1 or not bool(driven_building.get("destroyed", false)):
+		push_error("SMOKE_TEST: Driving ram bypassed collision or missed wall damage")
+		get_tree().quit(1)
+		return
+	if float(driven_data["hp"]) >= 100.0 or absf(main.current_vehicle.speed) >= 220.0:
+		push_error("SMOKE_TEST: Driving ram did not damage and slow the vehicle")
+		get_tree().quit(1)
+		return
+	main._exit_vehicle()
 	main.player.action_cooldown = 0.0
 	main._player_attack()
 	main._force_event()

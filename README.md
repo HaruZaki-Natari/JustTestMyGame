@@ -14,17 +14,27 @@ The project starts at the main menu. Choose **New Game** to customize a characte
 
 | Action | Keyboard / mouse | Touch HUD |
 | --- | --- | --- |
-| Move | WASD or arrow keys | Virtual joystick |
-| Aim | Mouse | Character faces movement direction |
-| Attack | Left mouse button or Space | ATTACK |
-| Throw selected/fallback throwable | Q | THROW |
-| Collect loot / talk / enter or exit vehicle | E | USE |
-| Enter or exit nearest vehicle | V | VEHICLE |
-| Inventory and crafting | I | BAG |
+| Move | WASD or arrow keys | Left virtual joystick |
+| Aim | Mouse | Hold and drag the right joystick |
+| Fire / throw / swing | Left mouse button or Space | Release the right joystick beyond its deadzone |
+| Cancel aim without spending ammo | — | Release inside the right joystick deadzone |
+| Attack / throw | Left mouse / Q | ATTACK / THROW |
+| Reload / switch weapon | R / X | RELOAD / SWITCH |
+| Collect loot, loot trash, talk, or rob | E or Enter | Contextual Interact / Loot |
+| Enter or steal a vehicle | V | Enter / Steal Vehicle context button |
+| Pick up a prop | E | Pickup Prop context button |
+| Enter / leave a decorated building | E at its door | Enter / Exit Building context button |
+| Dodge | Shift | DODGE |
+| Drive | WASD or arrow keys | Left joystick: throttle/brake and steering |
+| Drift / ram | Hold Shift while driving | Hold DRIFT / RAM; fast impacts damage walls and slow/damage the vehicle |
+| Exit / repair vehicle | V or E / repair action | EXIT / REPAIR KIT |
+| Inventory and crafting | I | BAG or Craft / Mod context button |
 | Pause | Escape | PAUSE |
 | Force a random event (prototype debug action) | F | EVENT |
 
-Open **BAG** to equip weapons, use consumables/ammo, and craft recipes. Open **Character & Perks** from the pause menu to spend skill and perk points. Saves use slot 0 for autosave and slots 1–3 for manual saves.
+Context actions use one interaction radius with priority **vehicle/steal → item/trash/robbery → NPC/talk**. They start hidden and appear only when a valid target is nearby. Building interiors contain furniture, rugs, wall art, plants, and other decorations; every intact building has an entrance and exit.
+
+Open **BAG** to equip weapons, use consumables/ammo, and craft recipes. Open **Character & Perks** from the pause menu to spend skill and perk points. The creator includes ten selectable animation poses with Thai labels. Saves use slot 0 for autosave and slots 1–3 for manual saves.
 
 ## Android debug build
 
