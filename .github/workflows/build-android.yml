@@ -13,7 +13,7 @@ jobs:
   android-debug:
     runs-on: ubuntu-24.04
     container:
-      image: barichello/godot-ci:4.3
+      image: barichello/godot-ci:4.3@sha256:8d3a9fc683fcaa5b7d8b1c90fa94318402ebb00edeb5f6e2df4bac46665b98ff
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -126,7 +126,10 @@ jobs:
             echo "::error::APK does not contain exactly one verified signer"
             exit 1
           fi
-          sha256sum "$APK_FILE"
+          if ! sha256sum "$APK_FILE"; then
+            echo "::error::Could not calculate APK SHA-256"
+            exit 1
+          fi
           echo "APK_SIGNATURE_VERIFIED"
 
       - name: Upload APK artifact
