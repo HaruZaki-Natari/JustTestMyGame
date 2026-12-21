@@ -74,11 +74,13 @@ func generate(seed_value: int = 7331) -> void:
 				var base_color: Color = roof_colors[district_index]
 				var shade := rng.randf_range(-0.08, 0.12)
 				base_color = base_color.lightened(shade) if shade >= 0.0 else base_color.darkened(-shade)
-				buildings.append({
+				var building := {
 					"rect": rect, "hp": hp, "max_hp": hp, "destroyed": false,
 					"color": base_color, "roof_color": base_color.lightened(0.12),
 					"district": district_index, "kind": "building", "style": style
-				})
+				}
+				building["interior"] = _make_interior(building)
+				buildings.append(building)
 	for i in range(PROP_LIMIT):
 		var pos := find_open_point(Vector2(rng.randf_range(100.0, world_size - 100.0), rng.randf_range(100.0, world_size - 100.0)), 20.0)
 		var kinds: Array = ["TRASH", "FURNITURE", "BARRIER", "CRATE", "BENCH", "PLANT", "DUMPSTER", "SIGN"]
@@ -91,14 +93,25 @@ func generate(seed_value: int = 7331) -> void:
 			"color": _prop_color(kind), "angle": rng.randf_range(-0.25, 0.25)
 		})
 	for i in range(VEHICLE_LIMIT):
-		var pos := find_open_point(Vector2(rng.randf_range(180.0, world_size - 180.0), rng.randf_range(180.0, world_size - 180.0)), 30.0)
+		# Ambient cars use road intersections as waypoints, so they move without
+		# adding a physics system or changing the base vehicle count.
+		var intersection := Vector2(float(1 + i % 4) * 600.0, float(1 + (i * 3) % 4) * 600.0)
+		var axis := "H" if i % 3 == 0 else "V"
+		var direction := 1.0 if i % 2 == 0 else -1.0
+		var pos := intersection + (Vector2(0, -22.0 * direction) if axis == "H" else Vector2(22.0 * direction, 0))
 		var hp := rng.randf_range(100.0, 180.0)
 		var colors: Array = [Color(0.85, 0.25, 0.30), Color(0.25, 0.55, 0.85), Color(0.90, 0.62, 0.20), Color(0.35, 0.70, 0.48)]
-		vehicles.append({
-			"pos": pos, "hp": hp, "max_hp": hp, "destroyed": false, "occupied": false,
+		var autonomous := i % 4 != 0
+		var vehicle := {
+			"pos": pos, "hp": hp, "max_hp": hp, "destroyed": false, "occupied": autonomous,
 			"color": colors[i % colors.size()], "kind": "CAR" if i % 3 != 0 else "VAN",
-			"angle": 0.0 if i % 2 == 0 else PI * 0.5
-		})
+			"angle": 0.0 if axis == "H" else PI * 0.5,
+			"autonomous": autonomous, "driver": "CIVILIAN" if autonomous else "",
+			"speed": rng.randf_range(75.0, 125.0), "wheel_phase": float(i) * 0.7,
+			"route": [], "route_index": 0
+		}
+		vehicle["route"] = _make_vehicle_route(vehicle)
+		vehicles.append(vehicle)
 	_generate_decor()
 
 
@@ -136,6 +149,8 @@ func normalize_loaded() -> void:
 			b["style"] = "RESIDENCE"
 		if not b.has("district"):
 			b["district"] = 0
+		if not b.has("interior") or typeof(b["interior"]) != TYPE_DICTIONARY:
+			b["interior"] = _make_interior(b)
 	for p in props:
 		if not p.has("color"):
 			p["color"] = _prop_color(str(p.get("kind", "CRATE")))
@@ -146,6 +161,18 @@ func normalize_loaded() -> void:
 			v["angle"] = 0.0
 		if not v.has("max_hp"):
 			v["max_hp"] = v.get("hp", 100.0)
+		if not v.has("autonomous"):
+			v["autonomous"] = false
+		if not v.has("driver"):
+			v["driver"] = "CIVILIAN" if bool(v.get("occupied", false)) else ""
+		if not v.has("speed"):
+			v["speed"] = 95.0
+		if not v.has("wheel_phase"):
+			v["wheel_phase"] = 0.0
+		if not v.has("route") or typeof(v["route"]) != TYPE_ARRAY or v["route"].is_empty():
+			v["route"] = _make_vehicle_route(v)
+		if not v.has("route_index"):
+			v["route_index"] = 0
 	for block in blocks:
 		var rect: Rect2 = block["rect"]
 		for b in buildings:
@@ -180,6 +207,185 @@ func _prop_color(kind: String) -> Color:
 			return Color(0.48, 0.30, 0.18)
 		_:
 			return Color(0.58, 0.40, 0.24)
+
+
+func _make_interior(building: Dictionary) -> Dictionary:
+	var rect: Rect2 = building.get("rect", Rect2())
+	var style := str(building.get("style", "RESIDENCE"))
+	var variant := posmod(int(absf(rect.position.x)) + int(absf(rect.position.y)), 4)
+	var floors: Array = [Color(0.48, 0.36, 0.25), Color(0.40, 0.45, 0.48), Color(0.52, 0.42, 0.32), Color(0.36, 0.42, 0.38)]
+	var walls: Array = [Color(0.72, 0.66, 0.54), Color(0.62, 0.70, 0.72), Color(0.76, 0.62, 0.48), Color(0.58, 0.66, 0.60)]
+	var rugs: Array = [Color(0.55, 0.20, 0.24), Color(0.20, 0.42, 0.55), Color(0.62, 0.45, 0.20), Color(0.32, 0.50, 0.35)]
+	var inner := rect.grow(-18.0)
+	var furniture: Array = []
+	if style == "LUXURY" or style == "RESIDENCE" or style == "PARK_SIDE":
+		furniture.append({"kind": "BED", "rect": Rect2(inner.position + Vector2(8, 8), Vector2(60, 42))})
+		furniture.append({"kind": "SOFA", "rect": Rect2(Vector2(inner.end.x - 78, inner.end.y - 48), Vector2(70, 34))})
+	else:
+		furniture.append({"kind": "COUNTER", "rect": Rect2(Vector2(inner.end.x - 74, inner.position.y + 8), Vector2(66, 30))})
+		furniture.append({"kind": "CRATE", "rect": Rect2(inner.position + Vector2(10, inner.size.y - 44), Vector2(34, 30))})
+	furniture.append({"kind": "TABLE", "rect": Rect2(inner.get_center() - Vector2(28, 18), Vector2(56, 36))})
+	furniture.append({"kind": "PLANT", "rect": Rect2(inner.position + Vector2(10, inner.size.y - 42), Vector2(24, 24))})
+	return {
+		"floor": floors[variant], "wall": walls[variant], "rug": rugs[variant],
+		"furniture": furniture, "style": style
+	}
+
+
+func _road_neighbors(col: int, row: int) -> Array:
+	var options: Array = []
+	for delta_value in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var delta: Vector2i = delta_value
+		var next_col: int = col + delta.x
+		var next_row: int = row + delta.y
+		if next_col >= 1 and next_col <= 4 and next_row >= 1 and next_row <= 4:
+			options.append(Vector2i(next_col, next_row))
+	return options
+
+
+func _make_vehicle_route(vehicle: Dictionary) -> Array:
+	var pos: Vector2 = vehicle.get("pos", Vector2(600, 600))
+	var col := clampi(int(round(pos.x / 600.0)), 1, 4)
+	var row := clampi(int(round(pos.y / 600.0)), 1, 4)
+	var options := _road_neighbors(col, row)
+	if options.is_empty():
+		return [pos]
+	var next: Vector2i = options[rng.randi() % options.size()]
+	return [Vector2(float(next.x) * 600.0, float(next.y) * 600.0)]
+
+
+func _advance_vehicle_route(vehicle: Dictionary) -> void:
+	var target: Vector2 = vehicle.get("pos", Vector2(600, 600))
+	if not vehicle.get("route", []).is_empty():
+		var route_index := clampi(int(vehicle.get("route_index", 0)), 0, vehicle["route"].size() - 1)
+		vehicle["route_index"] = route_index
+		target = vehicle["route"][route_index]
+	var col := clampi(int(round(target.x / 600.0)), 1, 4)
+	var row := clampi(int(round(target.y / 600.0)), 1, 4)
+	var options := _road_neighbors(col, row)
+	if options.is_empty():
+		vehicle["route"] = [target]
+		vehicle["route_index"] = 0
+		return
+	var next: Vector2i = options[rng.randi() % options.size()]
+	vehicle["route"] = [Vector2(float(next.x) * 600.0, float(next.y) * 600.0)]
+	vehicle["route_index"] = 0
+
+
+func update_ambient_vehicles(delta: float) -> void:
+	for vehicle in vehicles:
+		if bool(vehicle.get("destroyed", false)) or not bool(vehicle.get("autonomous", false)) or str(vehicle.get("driver", "")) == "PLAYER":
+			continue
+		if vehicle.get("route", []).is_empty():
+			vehicle["route"] = _make_vehicle_route(vehicle)
+			vehicle["route_index"] = 0
+		var route_index := clampi(int(vehicle.get("route_index", 0)), 0, vehicle["route"].size() - 1)
+		vehicle["route_index"] = route_index
+		var target: Vector2 = vehicle["route"][route_index]
+		var to_target: Vector2 = target - vehicle["pos"]
+		if to_target.length() < 16.0:
+			_advance_vehicle_route(vehicle)
+			continue
+		var desired := to_target.normalized()
+		vehicle["angle"] = lerp_angle(float(vehicle.get("angle", 0.0)), desired.angle(), minf(1.0, delta * 4.0))
+		var speed := float(vehicle.get("speed", 95.0))
+		var motion := desired * speed * delta
+		var old_pos: Vector2 = vehicle["pos"]
+		var next_pos := move_with_collision(old_pos, motion, 18.0)
+		if next_pos.distance_to(old_pos + motion) > 1.0:
+			_advance_vehicle_route(vehicle)
+			vehicle["speed"] = speed * 0.35
+		else:
+			vehicle["pos"] = next_pos
+		vehicle["wheel_phase"] = float(vehicle.get("wheel_phase", 0.0)) + speed * delta * 0.12
+
+
+func nearest_prop(point: Vector2, max_distance: float = 100.0) -> Dictionary:
+	var best: Dictionary = {}
+	var best_distance := max_distance
+	for prop in props:
+		if bool(prop.get("destroyed", false)):
+			continue
+		var distance: float = point.distance_to(prop["pos"])
+		if distance < best_distance:
+			best_distance = distance
+			best = prop
+	return best
+
+
+func destroy_prop(prop: Dictionary) -> bool:
+	if prop.is_empty() or bool(prop.get("destroyed", false)):
+		return false
+	prop["destroyed"] = true
+	destroyed_total += 1
+	return true
+
+
+func building_door(building: Dictionary) -> Vector2:
+	var rect: Rect2 = building["rect"]
+	return Vector2(rect.get_center().x, rect.end.y - 14.0)
+
+
+func building_inside_point(building: Dictionary) -> Vector2:
+	var rect: Rect2 = building["rect"]
+	return Vector2(rect.get_center().x, rect.end.y - 44.0)
+
+
+func building_exit_point(building: Dictionary) -> Vector2:
+	var rect: Rect2 = building["rect"]
+	return Vector2(rect.get_center().x, rect.end.y + 34.0)
+
+
+func nearest_building_door(point: Vector2, max_distance: float = 100.0) -> int:
+	var best := -1
+	var best_distance := max_distance
+	for i in range(buildings.size()):
+		var building: Dictionary = buildings[i]
+		if bool(building.get("destroyed", false)):
+			continue
+		var distance: float = point.distance_to(building_door(building))
+		if distance < best_distance:
+			best_distance = distance
+			best = i
+	return best
+
+
+func nearest_craft_station(point: Vector2, max_distance: float = 100.0) -> int:
+	var index := nearest_building_door(point, max_distance)
+	if index < 0:
+		return -1
+	var style := str(buildings[index].get("style", "RESIDENCE"))
+	return index if style == "COMMERCIAL" or style == "INDUSTRIAL" else -1
+
+
+func move_with_interior_collision(building: Dictionary, from_pos: Vector2, amount: Vector2, radius: float = 12.0) -> Vector2:
+	var rect: Rect2 = building["rect"]
+	var inner := rect.grow(-18.0 - radius)
+	var result := from_pos + amount
+	result.x = clampf(result.x, inner.position.x, inner.end.x)
+	result.y = clampf(result.y, inner.position.y, inner.end.y)
+	return result
+
+
+func ram_wall(from_pos: Vector2, desired_pos: Vector2, radius: float, impact_speed: float) -> Dictionary:
+	for building in buildings:
+		if bool(building.get("destroyed", false)):
+			continue
+		var rect: Rect2 = building["rect"]
+		var expanded := rect.grow(radius)
+		if not expanded.has_point(desired_pos) and not expanded.has_point(from_pos):
+			continue
+		var damage := clampf((impact_speed - 100.0) * 0.55, 10.0, 120.0)
+		building["hp"] = float(building.get("hp", 100.0)) - damage
+		var destroyed := float(building["hp"]) <= 0.0
+		if destroyed:
+			building["destroyed"] = true
+			destroyed_total += 1
+		return {
+			"hit": true, "destroyed": destroyed, "building": building,
+			"pos": desired_pos, "damage": damage
+		}
+	return {}
 
 
 func find_open_point(around: Vector2, radius: float = 20.0) -> Vector2:
@@ -258,11 +464,11 @@ func damage_area(center: Vector2, radius: float, damage: float) -> Array:
 	return drops
 
 
-func nearest_vehicle(point: Vector2, max_distance: float = 100.0) -> Dictionary:
+func nearest_vehicle(point: Vector2, max_distance: float = 100.0, include_occupied: bool = false) -> Dictionary:
 	var best: Dictionary = {}
 	var best_distance := max_distance
 	for v in vehicles:
-		if bool(v["destroyed"]) or bool(v["occupied"]):
+		if bool(v["destroyed"]) or (bool(v["occupied"]) and not include_occupied):
 			continue
 		var distance: float = point.distance_to(v["pos"])
 		if distance < best_distance:
@@ -273,10 +479,14 @@ func nearest_vehicle(point: Vector2, max_distance: float = 100.0) -> Dictionary:
 
 func enter_vehicle(vehicle: Dictionary) -> void:
 	vehicle["occupied"] = true
+	vehicle["driver"] = "PLAYER"
+	vehicle["autonomous"] = false
 
 
 func exit_vehicle(vehicle: Dictionary) -> void:
 	vehicle["occupied"] = false
+	vehicle["driver"] = ""
+	vehicle["autonomous"] = false
 
 
 func damage_vehicle(vehicle: Dictionary, amount: float) -> bool:
@@ -290,7 +500,7 @@ func damage_vehicle(vehicle: Dictionary, amount: float) -> bool:
 
 
 func repair_vehicle(vehicle: Dictionary) -> void:
-	vehicle["hp"] = float(vehicle["max_health"]) if vehicle.has("max_health") else float(vehicle["max_hp"])
+	vehicle["hp"] = float(vehicle["max_hp"])
 	vehicle["destroyed"] = false
 
 
@@ -338,6 +548,72 @@ func draw_city(canvas: CanvasItem, view_rect: Rect2) -> void:
 		var pos: Vector2 = v["pos"]
 		if view_rect.grow(70.0).has_point(pos):
 			_draw_vehicle(canvas, v)
+
+
+func draw_interior(canvas: CanvasItem, building: Dictionary, _view_rect: Rect2) -> void:
+	var rect: Rect2 = building["rect"]
+	var interior: Dictionary = building.get("interior", {})
+	if interior.is_empty():
+		interior = _make_interior(building)
+	var wall: Color = interior.get("wall", Color(0.70, 0.66, 0.56))
+	var floor_color: Color = interior.get("floor", Color(0.48, 0.36, 0.25))
+	canvas.draw_rect(rect.grow(18), Color(0.025, 0.035, 0.065, 0.65))
+	canvas.draw_rect(rect, wall.darkened(0.28))
+	var inner := rect.grow(-14.0)
+	canvas.draw_rect(inner, floor_color)
+	# Floorboards and a central rug make the interior readable from the top-down camera.
+	for x in range(int(inner.position.x) + 24, int(inner.end.x), 32):
+		canvas.draw_line(Vector2(float(x), inner.position.y), Vector2(float(x), inner.end.y), floor_color.darkened(0.16), 1.0, false)
+	for y in range(int(inner.position.y) + 24, int(inner.end.y), 32):
+		canvas.draw_line(Vector2(inner.position.x, float(y)), Vector2(inner.end.x, float(y)), floor_color.lightened(0.08), 1.0, false)
+	var rug := Rect2(inner.get_center() - Vector2(inner.size.x * 0.22, inner.size.y * 0.18), Vector2(inner.size.x * 0.44, inner.size.y * 0.36))
+	canvas.draw_rect(rug.grow(4), interior.get("rug", Color(0.55, 0.20, 0.24)).darkened(0.35))
+	canvas.draw_rect(rug, interior.get("rug", Color(0.55, 0.20, 0.24)))
+	canvas.draw_rect(rug.grow(-7), interior.get("rug", Color(0.55, 0.20, 0.24)).lightened(0.18), false, 2.0)
+	for furniture in interior.get("furniture", []):
+		_draw_interior_furniture(canvas, furniture)
+	# Wall art, a lamp and an open doorway give each house its own lived-in detail.
+	var art := Rect2(rect.get_center() + Vector2(-24, rect.position.y - rect.get_center().y + 22), Vector2(48, 24))
+	canvas.draw_rect(art.grow(3), Color(0.16, 0.12, 0.10))
+	canvas.draw_rect(art, Color(0.30, 0.65, 0.72))
+	canvas.draw_circle(art.get_center() + Vector2(-10, 2), 6.0, Color(0.95, 0.72, 0.30))
+	var lamp := inner.position + Vector2(inner.size.x * 0.5, 22)
+	canvas.draw_circle(lamp, 24.0, Color(1.0, 0.78, 0.35, 0.10))
+	canvas.draw_circle(lamp, 7.0, Color(1.0, 0.86, 0.48))
+	var door := Rect2(Vector2(rect.get_center().x - 18, rect.end.y - 18), Vector2(36, 18))
+	canvas.draw_rect(door, Color(0.10, 0.08, 0.08))
+	canvas.draw_rect(Rect2(door.position + Vector2(4, 0), Vector2(28, 18)), floor_color.lightened(0.20))
+	canvas.draw_line(Vector2(rect.position.x + 8, rect.end.y - 8), Vector2(rect.end.x - 8, rect.end.y - 8), wall.lightened(0.20), 3.0, false)
+
+
+func _draw_interior_furniture(canvas: CanvasItem, furniture: Dictionary) -> void:
+	var rect: Rect2 = furniture["rect"]
+	var kind := str(furniture.get("kind", "TABLE"))
+	match kind:
+		"BED":
+			_box(canvas, rect, Color(0.30, 0.20, 0.16), Color(0.10, 0.08, 0.08), 2.0)
+			canvas.draw_rect(rect.grow(-5), Color(0.82, 0.82, 0.76))
+			canvas.draw_rect(Rect2(rect.position + Vector2(5, 5), Vector2(rect.size.x - 10, 12)), Color(0.95, 0.92, 0.82))
+			canvas.draw_rect(Rect2(rect.position + Vector2(5, 20), Vector2(rect.size.x - 10, rect.size.y - 25)), Color(0.30, 0.48, 0.65))
+		"SOFA":
+			_box(canvas, rect, Color(0.28, 0.38, 0.48), Color(0.10, 0.12, 0.16), 2.0)
+			canvas.draw_rect(Rect2(rect.position + Vector2(4, 4), Vector2(rect.size.x - 8, 9)), Color(0.40, 0.55, 0.66))
+			canvas.draw_line(rect.position + Vector2(rect.size.x * 0.5, 14), rect.position + Vector2(rect.size.x * 0.5, rect.size.y - 4), Color(0.16, 0.22, 0.30), 2.0, false)
+		"COUNTER":
+			_box(canvas, rect, Color(0.42, 0.32, 0.24), Color(0.12, 0.10, 0.08), 2.0)
+			canvas.draw_rect(Rect2(rect.position + Vector2(3, 3), Vector2(rect.size.x - 6, 7)), Color(0.68, 0.72, 0.70))
+			canvas.draw_circle(rect.get_center() + Vector2(12, 2), 6.0, Color(0.20, 0.28, 0.32))
+		"CRATE":
+			_box(canvas, rect, Color(0.52, 0.36, 0.20), Color(0.18, 0.12, 0.08), 2.0)
+			canvas.draw_line(rect.position, rect.end, Color(0.72, 0.52, 0.28), 2.0, false)
+		"PLANT":
+			canvas.draw_rect(Rect2(rect.position + Vector2(5, 12), Vector2(rect.size.x - 10, rect.size.y - 12)), Color(0.48, 0.28, 0.16))
+			canvas.draw_circle(rect.get_center() + Vector2(0, -5), 13.0, Color(0.25, 0.58, 0.28))
+			canvas.draw_circle(rect.get_center() + Vector2(-7, -10), 7.0, Color(0.38, 0.72, 0.34))
+		_:
+			_box(canvas, rect, Color(0.48, 0.32, 0.20), Color(0.14, 0.10, 0.08), 2.0)
+			canvas.draw_rect(Rect2(rect.position + Vector2(4, 4), Vector2(rect.size.x - 8, 5)), Color(0.68, 0.50, 0.30))
+			canvas.draw_circle(rect.get_center(), 5.0, Color(0.90, 0.78, 0.42))
 
 
 func _draw_roads(canvas: CanvasItem, view_rect: Rect2) -> void:
@@ -548,22 +824,37 @@ func _draw_prop(canvas: CanvasItem, p: Dictionary) -> void:
 
 func _draw_vehicle(canvas: CanvasItem, v: Dictionary) -> void:
 	var pos: Vector2 = v["pos"]
+	var phase := float(v.get("wheel_phase", 0.0))
 	if bool(v["destroyed"]):
 		canvas.draw_rect(Rect2(pos - Vector2(24, 13), Vector2(48, 26)), Color(0.18, 0.16, 0.18))
-		canvas.draw_circle(pos + Vector2(12, -12), 7.0, Color(0.25, 0.25, 0.28, 0.5))
+		canvas.draw_circle(pos + Vector2(12, -12) + Vector2(sin(phase) * 3.0, -4.0), 7.0, Color(0.25, 0.25, 0.28, 0.5))
 		return
-	canvas.draw_set_transform(pos, float(v.get("angle", 0.0)), Vector2.ONE)
+	var moving := bool(v.get("autonomous", false)) or str(v.get("driver", "")) == "PLAYER"
+	var bob := sin(phase * 2.0) * 0.8 if moving else 0.0
+	canvas.draw_set_transform(pos + Vector2(0, bob), float(v.get("angle", 0.0)), Vector2.ONE)
 	var color: Color = v["color"]
-	canvas.draw_rect(Rect2(Vector2(-25, -11), Vector2(54, 30)), Color(0.02, 0.03, 0.06, 0.45))
-	_box(canvas, Rect2(Vector2(-26, -14), Vector2(52, 28)), color, Color(0.025, 0.035, 0.075), 2.0)
-	canvas.draw_rect(Rect2(Vector2(-8, -11), Vector2(19, 22)), Color(0.12, 0.24, 0.34))
-	canvas.draw_rect(Rect2(Vector2(-5, -8), Vector2(13, 7)), Color(0.35, 0.65, 0.78))
-	canvas.draw_circle(Vector2(-16, 14), 5.0, Color(0.04, 0.05, 0.08))
-	canvas.draw_circle(Vector2(16, 14), 5.0, Color(0.04, 0.05, 0.08))
-	canvas.draw_rect(Rect2(Vector2(20, -9), Vector2(5, 5)), Color(1.0, 0.85, 0.40))
-	canvas.draw_rect(Rect2(Vector2(-26, -9), Vector2(4, 5)), Color(0.90, 0.20, 0.20))
+	var is_van := str(v.get("kind", "CAR")) == "VAN"
+	var body_length := 58.0 if is_van else 52.0
+	canvas.draw_rect(Rect2(Vector2(-body_length * 0.5, -11), Vector2(body_length + 4, 30)), Color(0.02, 0.03, 0.06, 0.45))
+	# Four wheels with rotating spokes make motion visible even at low speed.
+	for wheel_x in [-body_length * 0.30, body_length * 0.30]:
+		for wheel_y in [-14.0, 14.0]:
+			canvas.draw_circle(Vector2(wheel_x, wheel_y), 6.0, Color(0.035, 0.045, 0.075))
+			canvas.draw_circle(Vector2(wheel_x, wheel_y), 3.0, Color(0.32, 0.36, 0.40))
+			var spoke := Vector2.RIGHT.rotated(phase + wheel_x) * 3.0
+			canvas.draw_line(Vector2(wheel_x, wheel_y) - spoke, Vector2(wheel_x, wheel_y) + spoke, Color(0.75, 0.80, 0.82), 1.0, false)
+	_box(canvas, Rect2(Vector2(-body_length * 0.5, -13), Vector2(body_length, 26)), color, Color(0.025, 0.035, 0.075), 2.0)
+	canvas.draw_rect(Rect2(Vector2(-body_length * 0.5 + 5, -10), Vector2(body_length - 10, 4)), color.lightened(0.25))
+	canvas.draw_rect(Rect2(Vector2(-8, -11), Vector2(20 if is_van else 17, 22)), Color(0.12, 0.24, 0.34))
+	canvas.draw_rect(Rect2(Vector2(-5, -8), Vector2(13 if is_van else 11, 7)), Color(0.35, 0.65, 0.78))
+	canvas.draw_line(Vector2(-4, -8), Vector2(-4, 10), Color(0.10, 0.18, 0.26), 2.0, false)
+	if bool(v.get("occupied", false)):
+		canvas.draw_circle(Vector2(1, 1), 4.0, Color(0.72, 0.48, 0.32))
+		canvas.draw_rect(Rect2(Vector2(-2, 4), Vector2(7, 6)), Color(0.20, 0.30, 0.40))
+	canvas.draw_rect(Rect2(Vector2(body_length * 0.5 - 5, -9), Vector2(5, 5)), Color(1.0, 0.85, 0.40))
+	canvas.draw_rect(Rect2(Vector2(-body_length * 0.5, -9), Vector2(4, 5)), Color(0.90, 0.20, 0.20))
 	if float(v["hp"]) / float(v["max_hp"]) < 0.45:
-		canvas.draw_circle(Vector2(8, -18), 6.0, Color(0.25, 0.25, 0.28, 0.55))
+		canvas.draw_circle(Vector2(8, -18) + Vector2(sin(phase) * 2.0, 0), 6.0, Color(0.25, 0.25, 0.28, 0.55))
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

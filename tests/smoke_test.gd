@@ -3,6 +3,7 @@ extends Node
 const GameDataScript = preload("res://scripts/core/game_data.gd")
 const SaveManagerScript = preload("res://scripts/systems/save_manager.gd")
 const CityScript = preload("res://scripts/world/city.gd")
+const VehicleScript = preload("res://scripts/world/vehicle.gd")
 
 
 func _ready() -> void:
@@ -63,6 +64,75 @@ func _run() -> void:
 		push_error("SMOKE_TEST: New game did not enter gameplay")
 		get_tree().quit(1)
 		return
+	if main.hud.right_joystick == null or main.hud.context_buttons.size() < 5:
+		push_error("SMOKE_TEST: Mobile aim/context controls were not created")
+		get_tree().quit(1)
+		return
+	main.hud.set_context("")
+	for button in main.hud.context_buttons.values():
+		if button.visible or button.modulate.a != 0.0:
+			push_error("SMOKE_TEST: Context buttons must start hidden")
+			get_tree().quit(1)
+			return
+	var ammo_before := int(main.inventory.get("ammo", 0))
+	main.player.equip_weapon("PISTOL")
+	main.inventory["selected_weapon"] = "PISTOL"
+	main.player.action_cooldown = 0.0
+	main._on_aim_changed(Vector2(0.5, 0.0))
+	main._on_aim_cancelled()
+	if int(main.inventory.get("ammo", 0)) != ammo_before:
+		push_error("SMOKE_TEST: Deadzone cancellation consumed ammo")
+		get_tree().quit(1)
+		return
+	main.player.action_cooldown = 0.0
+	main._on_aim_released(Vector2(1.0, 0.0))
+	if int(main.inventory.get("ammo", 0)) != ammo_before - 1:
+		push_error("SMOKE_TEST: Right-stick release did not fire exactly once")
+		get_tree().quit(1)
+		return
+	for npc in main.npcs:
+		if npc.role == "civilian" and (str(npc.weapon.get("id", "")) != "FISTS" or npc.aggressive):
+			push_error("SMOKE_TEST: Civilian NPCs must be unarmed and non-aggressive")
+			get_tree().quit(1)
+			return
+	if main.city.buildings.is_empty():
+		push_error("SMOKE_TEST: No enterable buildings were generated")
+		get_tree().quit(1)
+		return
+	main._enter_building(0)
+	if main.current_building_index != 0 or not main.city.buildings[0]["rect"].has_point(main.player.pos):
+		push_error("SMOKE_TEST: Building interior entry failed")
+		get_tree().quit(1)
+		return
+	main._exit_building()
+	if main.current_building_index != -1:
+		push_error("SMOKE_TEST: Building interior exit failed")
+		get_tree().quit(1)
+		return
+	var ram_building: Dictionary = main.city.buildings[0]
+	var old_hp := float(ram_building.get("hp", 100.0))
+	var old_destroyed := bool(ram_building.get("destroyed", false))
+	ram_building["destroyed"] = false
+	ram_building["hp"] = 10.0
+	var ram_rect: Rect2 = ram_building["rect"]
+	var ram: Dictionary = main.city.ram_wall(Vector2(ram_rect.position.x - 40.0, ram_rect.get_center().y), Vector2(ram_rect.position.x + 10.0, ram_rect.get_center().y), 24.0, 220.0)
+	if not bool(ram.get("hit", false)) or not bool(ram.get("destroyed", false)):
+		push_error("SMOKE_TEST: Fast ram did not destroy the wall")
+		get_tree().quit(1)
+		return
+	ram_building["hp"] = old_hp
+	ram_building["destroyed"] = old_destroyed
+	var test_vehicle_data := {"pos": Vector2(600, 600), "hp": 100.0, "max_hp": 100.0, "destroyed": false, "occupied": true, "angle": 0.0}
+	var test_vehicle = VehicleScript.new(test_vehicle_data)
+	test_vehicle.enter()
+	test_vehicle.speed = 220.0
+	test_vehicle.drive(0.05, 1.0, 0.0, true)
+	test_vehicle.take_damage(10.0)
+	if float(test_vehicle_data["hp"]) != 90.0:
+		push_error("SMOKE_TEST: Ram vehicle damage was not applied")
+		get_tree().quit(1)
+		return
+	main.player.action_cooldown = 0.0
 	main._player_attack()
 	main._force_event()
 	await get_tree().process_frame

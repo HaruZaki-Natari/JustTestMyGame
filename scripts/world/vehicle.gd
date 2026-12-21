@@ -6,6 +6,7 @@ var speed: float = 0.0
 var heading: float = 0.0
 var occupied: bool = false
 var armor_level: int = 0
+var drifting: bool = false
 
 
 func _init(vehicle_data: Dictionary = {}) -> void:
@@ -25,14 +26,24 @@ func exit_vehicle() -> void:
 	speed = 0.0
 
 
-func drive(delta: float, throttle: float, steering: float) -> Vector2:
+func drive(delta: float, throttle: float, steering: float, drift: bool = false) -> Vector2:
 	if not occupied or bool(data.get("destroyed", false)):
 		return Vector2.ZERO
+	drifting = drift
 	var max_speed := 260.0 + float(armor_level) * 20.0
 	speed = move_toward(speed, throttle * max_speed, 180.0 * delta)
-	heading += steering * delta * (1.2 + absf(speed) / max_speed)
-	var direction := Vector2.RIGHT.rotated(heading)
+	if drift:
+		speed = move_toward(speed, 0.0, 32.0 * delta)
+	heading += steering * delta * (1.2 + absf(speed) / max_speed) * (1.75 if drift else 1.0)
+	var slip := steering * 0.28 if drift else 0.0
+	var direction := Vector2.RIGHT.rotated(heading + slip)
+	data["wheel_phase"] = float(data.get("wheel_phase", 0.0)) + absf(speed) * delta * 0.12
 	return direction * speed * delta
+
+
+func apply_brake(delta: float) -> void:
+	speed = move_toward(speed, 0.0, 420.0 * delta)
+	drifting = false
 
 
 func take_damage(amount: float) -> bool:

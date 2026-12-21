@@ -16,17 +16,27 @@ static func draw(actor, canvas: CanvasItem, show_health: bool, preview_mode: boo
 		skin = Color(1, 1, 1)
 		shirt = Color(1, 1, 1)
 		pants = Color(1, 1, 1)
+	var pose := str(actor.state)
 	var bob := 0.0
 	if preview_mode:
 		bob = sin(float(actor.anim_time) * 2.5) * 1.2
 	else:
-		if str(actor.state) == "walk":
+		if pose == "walk":
 			bob = sin(float(actor.anim_time) * 10.0) * 1.8
-		elif str(actor.state) == "run":
+		elif pose == "run":
 			bob = sin(float(actor.anim_time) * 15.0) * 3.0
-		elif str(actor.state) == "idle":
+		elif pose == "idle" or pose == "talk":
 			bob = sin(float(actor.anim_time) * 3.0) * 0.8
-	var base: Vector2 = actor.pos + Vector2(0, bob)
+	if pose == "run" or pose == "attack" or pose == "throw":
+		bob += sin(float(actor.anim_time) * 12.0) * 1.2
+	var pose_offset := Vector2.ZERO
+	if pose == "sit":
+		pose_offset = Vector2(0, 9)
+	elif pose == "dodge":
+		pose_offset = Vector2(5, 3)
+	elif pose == "victory":
+		pose_offset = Vector2(0, -2)
+	var base: Vector2 = actor.pos + Vector2(0, bob) + pose_offset
 	if actor.dead and not preview_mode:
 		_draw_dead(actor, canvas, base, outline)
 		return
@@ -38,10 +48,14 @@ static func draw(actor, canvas: CanvasItem, show_health: bool, preview_mode: boo
 	if str(equipment.get("backpack", "NONE")) != "NONE":
 		_draw_backpack(canvas, base, body_width, equipment)
 	var stride := 0.0
-	if str(actor.state) == "walk":
+	if pose == "walk":
 		stride = sin(float(actor.anim_time) * 10.0) * 3.0
-	elif str(actor.state) == "run":
+	elif pose == "run":
 		stride = sin(float(actor.anim_time) * 15.0) * 5.0
+	elif pose == "dodge":
+		stride = sin(float(actor.anim_time) * 18.0) * 6.0
+	elif pose == "sit":
+		stride = 4.0
 	_draw_leg(canvas, base + Vector2(-8, 7 + stride), pants, shoes, skin, outline, equipment)
 	_draw_leg(canvas, base + Vector2(3, 7 - stride), pants, shoes, skin, outline, equipment)
 	# Torso, belt and modular clothing layers.
@@ -63,6 +77,34 @@ static func draw(actor, canvas: CanvasItem, show_health: bool, preview_mode: boo
 	else:
 		hand_a = base + aim * 22.0 + Vector2(-5, 3)
 		hand_b = base + aim * 17.0 + Vector2(5, 5)
+	# Pose targets are independent of equipment layers, so the same modular
+	# avatar can wave, throw, reload, dodge, sit and celebrate convincingly.
+	match pose:
+		"wave":
+			hand_b = base + Vector2(body_width * 0.5 + 13, -24 + sin(float(actor.anim_time) * 8.0) * 4.0)
+		"victory":
+			hand_a = base + Vector2(-body_width * 0.5 - 10, -25)
+			hand_b = base + Vector2(body_width * 0.5 + 10, -25)
+		"attack":
+			hand_b = base + aim * 34.0 + Vector2(0, 2)
+			hand_a = base + aim * 20.0 + Vector2(-4, 4)
+		"throw":
+			hand_b = base - aim * 8.0 + Vector2(0, -16 + sin(float(actor.anim_time) * 8.0) * 4.0)
+			hand_a = base + aim * 12.0 + Vector2(-5, 4)
+		"reload":
+			hand_a = base + Vector2(-7, 5)
+			hand_b = base + Vector2(8, 2 + sin(float(actor.anim_time) * 9.0) * 2.0)
+		"dodge":
+			hand_a = base + Vector2(-body_width * 0.5 - 13, 2)
+			hand_b = base + Vector2(body_width * 0.5 + 13, 2)
+		"talk":
+			hand_b = base + Vector2(body_width * 0.5 + 12, 4 + sin(float(actor.anim_time) * 5.0) * 5.0)
+		"sit":
+			hand_a = base + Vector2(-body_width * 0.5 - 5, 15)
+			hand_b = base + Vector2(body_width * 0.5 + 5, 15)
+		"run":
+			hand_a = base + Vector2(-body_width * 0.5 - 10, 8 + stride)
+			hand_b = base + Vector2(body_width * 0.5 + 10, 8 - stride)
 	_draw_arm(canvas, base + Vector2(-body_width * 0.34, 2), hand_a, skin, shirt, equipment, outline)
 	_draw_arm(canvas, base + Vector2(body_width * 0.34, 2), hand_b, skin, shirt, equipment, outline)
 	_draw_head(canvas, base, hero, equipment, outline, preview_mode)
@@ -70,8 +112,29 @@ static func draw(actor, canvas: CanvasItem, show_health: bool, preview_mode: boo
 		_draw_attack_arc(canvas, base, aim, actor.weapon, float(actor.attack_time))
 		_draw_weapon(actor, canvas, hand_b, aim, outline)
 	_draw_visual_state(canvas, base, hero)
+	if preview_mode:
+		_draw_pose_effect(canvas, base, pose, float(actor.anim_time), accent_color(hero))
 	if show_health and not actor.dead:
 		_draw_health(actor, canvas, base)
+
+
+static func accent_color(hero: Dictionary) -> Color:
+	return GameDataScript.rarity_color(str(hero.get("rarity", "Common")))
+
+
+static func _draw_pose_effect(canvas: CanvasItem, base: Vector2, pose: String, time: float, accent: Color) -> void:
+	match pose:
+		"wave":
+			var sparkle := base + Vector2(25, -28 + sin(time * 8.0) * 4.0)
+			canvas.draw_circle(sparkle, 3.0, Color(accent.r, accent.g, accent.b, 0.65))
+			canvas.draw_line(sparkle + Vector2(-6, 0), sparkle + Vector2(6, 0), Color(accent.r, accent.g, accent.b, 0.45), 1.0, true)
+		"victory":
+			canvas.draw_arc(base + Vector2(0, -4), 34.0 + sin(time * 4.0) * 2.0, 0.0, TAU, 28, Color(accent.r, accent.g, accent.b, 0.45), 2.0, true)
+		"dodge":
+			for i in range(3):
+				canvas.draw_circle(base + Vector2(-18.0 - float(i) * 7.0, 20), 4.0 - float(i), Color(0.65, 0.75, 0.80, 0.25))
+		"talk":
+			canvas.draw_circle(base + Vector2(25, -18 + sin(time * 5.0) * 4.0), 2.0, Color(accent.r, accent.g, accent.b, 0.55))
 
 
 static func _box(canvas: CanvasItem, rect: Rect2, fill: Color, outline: Color, width: float = 2.0) -> void:

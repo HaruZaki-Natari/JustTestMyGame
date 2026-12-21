@@ -27,6 +27,9 @@ var aggressive: bool = false
 var event_id: String = ""
 var ai_timer: float = 0.0
 var wander_target: Vector2 = Vector2.ZERO
+var pose_override: String = ""
+var pose_timer: float = 0.0
+var dodge_direction: Vector2 = Vector2.ZERO
 
 
 func _init(data: Dictionary = {}, start_pos: Vector2 = Vector2.ZERO) -> void:
@@ -64,22 +67,55 @@ func setup_npc(npc_role: String, start_pos: Vector2, npc_team: String = "civilia
 	dead_time = 0.0
 	loot_dropped = false
 	state = "idle"
+	aggressive = false
+	pose_timer = 0.0
 	hero = GameDataScript.make_hero()
-	hero["name"] = npc_role.to_upper()
+	# Civilians get individual faces, hair, builds and everyday clothes. Only
+	# guards/rioters receive a weapon; a civilian is never born holding a bat.
+	var names: Array = ["MAYA", "JOSE", "LIN", "AMARA", "NOAH", "SORA", "ELENA", "KAI", "NORA", "OMAR"]
+	var skins: Array = [Color(0.72, 0.48, 0.32), Color(0.55, 0.30, 0.20), Color(0.90, 0.65, 0.43), Color(0.32, 0.20, 0.16)]
+	var hairs: Array = [Color(0.12, 0.10, 0.16), Color(0.65, 0.30, 0.12), Color(0.90, 0.90, 0.82), Color(0.45, 0.20, 0.65)]
+	var shirts: Array = [Color(0.20, 0.75, 0.90), Color(0.95, 0.35, 0.35), Color(0.45, 0.85, 0.30), Color(0.95, 0.70, 0.20), Color(0.75, 0.45, 0.90)]
+	hero["name"] = str(names[randi() % names.size()])
+	hero["skin"] = skins[randi() % skins.size()]
+	hero["hair"] = hairs[randi() % hairs.size()]
+	hero["shirt"] = shirts[randi() % shirts.size()]
+	hero["hair_style"] = randi() % 7
+	hero["face"] = randi() % 5
+	hero["body"] = randi() % 3
+	var equipment: Dictionary = hero["equipment"]
+	equipment["shirt"] = ["TSHIRT", "HOODIE", "TSHIRT"][randi() % 3]
+	equipment["pants"] = ["JEANS", "CARGO", "SHORTS"][randi() % 3]
+	equipment["shoes"] = ["SNEAKERS", "BOOTS", "SANDALS"][randi() % 3]
+	equipment["jacket"] = ["NONE", "DENIM", "LEATHER"][randi() % 3]
+	hero["equipment"] = equipment
 	hero["max_health"] = 55.0 if npc_role != "guard" else 90.0
 	hero["health"] = hero["max_health"]
 	hero["speed"] = 105.0 if npc_role != "guard" else 125.0
-	hero["damage"] = 8.0 if npc_role != "guard" else 14.0
-	hero["shirt"] = Color(0.85, 0.35, 0.35) if npc_team == "gang" else Color(0.35, 0.65, 0.85)
+	hero["damage"] = 0.0 if npc_role == "civilian" else (14.0 if npc_role == "guard" else 10.0)
+	if npc_team == "gang" and npc_role != "civilian":
+		hero["shirt"] = Color(0.85, 0.35, 0.35)
 	if npc_team == "police":
 		hero["shirt"] = Color(0.20, 0.35, 0.85)
 		hero["hat"] = "POLICE"
-		var equipment: Dictionary = hero["equipment"]
 		equipment["hat"] = "POLICE"
+		equipment["jacket"] = "ARMOR"
 		hero["equipment"] = equipment
 	if npc_role == "wild":
 		hero["shirt"] = Color(0.75, 0.35, 0.85)
-	weapon = GameDataScript.weapon_by_id("BAT" if npc_role == "guard" else "FISTS")
+	if npc_role == "guard":
+		weapon = GameDataScript.weapon_by_id("BAT")
+	elif npc_role == "rioter":
+		weapon = GameDataScript.weapon_by_id("PIPE")
+	else:
+		weapon = GameDataScript.weapon_by_id("FISTS")
+
+
+func play_pose(pose_name: String, duration: float = 0.45, direction: Vector2 = Vector2.ZERO) -> void:
+	pose_override = pose_name
+	pose_timer = maxf(0.0, duration)
+	state = pose_name
+	dodge_direction = direction.normalized() if direction.length_squared() > 0.01 else Vector2.ZERO
 
 
 func update_actor(delta: float, move_direction: Vector2 = Vector2.ZERO) -> void:
@@ -88,6 +124,8 @@ func update_actor(delta: float, move_direction: Vector2 = Vector2.ZERO) -> void:
 	attack_time = maxf(0.0, attack_time - delta)
 	action_cooldown = maxf(0.0, action_cooldown - delta)
 	hitstun = maxf(0.0, hitstun - delta)
+	var posed := pose_timer > 0.0
+	pose_timer = maxf(0.0, pose_timer - delta)
 	if dead:
 		dead_time += delta
 		state = "dead"
@@ -107,6 +145,10 @@ func update_actor(delta: float, move_direction: Vector2 = Vector2.ZERO) -> void:
 		state = "idle"
 	if attack_time > 0.0:
 		state = "attack"
+	if posed and pose_timer > 0.0:
+		state = pose_override
+		if pose_override == "dodge":
+			pos += dodge_direction * 230.0 * delta
 
 
 func take_damage(amount: float, source_pos: Vector2, force: float = 150.0) -> bool:

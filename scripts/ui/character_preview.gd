@@ -6,6 +6,26 @@ const GameDataScript = preload("res://scripts/core/game_data.gd")
 var hero: Dictionary = {}
 var actor = null
 var accent: Color = Color(0.25, 0.90, 1.0)
+var pose: String = "idle"
+
+
+static func poses() -> Array:
+	return ["idle", "wave", "run", "attack", "throw", "reload", "dodge", "talk", "sit", "victory"]
+
+
+static func pose_label(pose_id: String) -> String:
+	match pose_id:
+		"idle": return "นิ่ง"
+		"wave": return "โบกมือ"
+		"run": return "วิ่ง"
+		"attack": return "โจมตี"
+		"throw": return "ขว้าง"
+		"reload": return "เปลี่ยนกระสุน"
+		"dodge": return "หลบ"
+		"talk": return "พูดคุย"
+		"sit": return "นั่ง"
+		"victory": return "ฉลองชัย"
+	return pose_id
 
 
 func _ready() -> void:
@@ -16,6 +36,8 @@ func _ready() -> void:
 	hero = actor.hero.duplicate(true)
 	actor.weapon = {}
 	actor.facing = Vector2.DOWN
+	pose = str(hero.get("preview_pose", "idle"))
+	actor.state = pose
 
 
 func set_hero(value: Dictionary) -> void:
@@ -28,12 +50,27 @@ func set_hero(value: Dictionary) -> void:
 	actor.anim_time = old_time
 	actor.weapon = {}
 	actor.facing = Vector2.DOWN
+	pose = str(hero.get("preview_pose", pose))
+	actor.state = pose
+	queue_redraw()
+
+
+func set_pose(value: String) -> void:
+	pose = value if poses().has(value) else "idle"
+	hero["preview_pose"] = pose
+	if actor != null:
+		actor.state = pose
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
 	if actor != null:
 		actor.anim_time += minf(delta, 0.05)
+		actor.state = pose
+		if pose == "attack":
+			actor.attack_time = 0.09 + sin(actor.anim_time * 5.0) * 0.06
+		else:
+			actor.attack_time = 0.0
 		queue_redraw()
 
 

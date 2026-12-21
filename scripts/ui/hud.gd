@@ -2,6 +2,10 @@ extends Control
 
 signal action_requested(action: String)
 signal movement_changed(value: Vector2)
+signal aim_changed(value: Vector2)
+signal aim_released(value: Vector2)
+signal aim_cancelled
+signal hold_action_requested(action: String, pressed: bool)
 signal menu_requested(action: String, value: Variant)
 
 const GameDataScript = preload("res://scripts/core/game_data.gd")
@@ -15,8 +19,20 @@ var gameplay_ui: Control
 var modal_root: Control
 var modal_content: VBoxContainer
 var joystick: Control
+var right_joystick: Control
 var minimap: Control
 var action_grid: GridContainer
+var context_grid: GridContainer
+var driving_grid: GridContainer
+var utility_buttons: Dictionary = {}
+var context_buttons: Dictionary = {}
+var driving_buttons: Dictionary = {}
+var control_mode: String = "foot"
+var context_action: String = ""
+var context_label: String = ""
+var secondary_context_action: String = ""
+var secondary_context_label: String = ""
+var aim_label: Label
 var status_panel: PanelContainer
 var health_label: Label
 var level_label: Label
@@ -32,10 +48,12 @@ var toast_timer: float = 0.0
 var creation_hero: Dictionary = {}
 var creation_controls: Dictionary = {}
 var creation_preview: Control
+var creation_pose_option: OptionButton
 var sound_muted: bool = false
 var save_return_action: String = "pause"
 var inventory_return_action: String = "resume"
 var character_return_action: String = "pause"
+var creation_horizontal: bool = false
 
 
 func _ready() -> void:
@@ -89,22 +107,88 @@ func _build_gameplay_ui() -> void:
 	minimap = MinimapScript.new()
 	gameplay_ui.add_child(minimap)
 
+	# The left stick is movement on foot and throttle/steering while driving.
 	joystick = JoystickScript.new()
+	joystick.base_texture = _load_button_texture("Joysticks/left_joystick.png")
 	joystick.moved.connect(_on_joystick_moved)
 	gameplay_ui.add_child(joystick)
 
+	# The right stick is a hold-to-aim control. Releasing beyond the deadzone
+	# emits one attack; releasing inside it emits a cancellation instead.
+	right_joystick = JoystickScript.new()
+	right_joystick.base_texture = _load_button_texture("Joysticks/right_joystick.png")
+	right_joystick.moved.connect(_on_aim_moved)
+	right_joystick.released.connect(_on_aim_released)
+	right_joystick.cancelled.connect(_on_aim_cancelled)
+	gameplay_ui.add_child(right_joystick)
+
 	action_grid = GridContainer.new()
-	action_grid.columns = 2
-	action_grid.add_theme_constant_override("h_separation", 7)
-	action_grid.add_theme_constant_override("v_separation", 7)
+	action_grid.add_theme_constant_override("h_separation", 6)
+	action_grid.add_theme_constant_override("v_separation", 6)
 	gameplay_ui.add_child(action_grid)
 	for definition in [
-		["ATTACK", "attack"], ["THROW", "throw"], ["USE", "use"],
-		["VEHICLE", "vehicle"], ["BAG", "inventory"], ["EVENT", "event"],
-		["PAUSE", "pause"]
+		["ATTACK", "attack", "Combat/attack.png"],
+		["THROW", "throw", "Combat/grenade.png"],
+		["RELOAD", "reload", "Combat/reload.png"],
+		["SWITCH", "switch", "Combat/swap.png"],
+		["DODGE", "dodge", "Combat/dodge.png"],
+		["BAG", "inventory", "HUD Slots/bag.png"],
+		["EVENT", "event", "HUD Slots/event.png"],
+		["PAUSE", "pause", "HUD Slots/pause.png"]
 	]:
 		var button := _action_button(str(definition[0]), str(definition[1]))
+		_set_button_texture(button, str(definition[2]))
 		action_grid.add_child(button)
+		utility_buttons[str(definition[1])] = button
+
+	context_grid = GridContainer.new()
+	context_grid.add_theme_constant_override("h_separation", 6)
+	context_grid.add_theme_constant_override("v_separation", 6)
+	gameplay_ui.add_child(context_grid)
+	for definition in [
+		["interact", "Interact / Loot", "World Interact/interact.png"],
+		["vehicle", "Enter Vehicle", "World Interact/vehicle.png"],
+		["pickup", "Pickup Prop", "World Interact/loot.png"],
+		["craft", "Craft / Mod", "HUD Slots/weapon.png"],
+		["repair", "Repair Kit", "World Interact/repair.png"],
+		["building", "Enter Building", "World Interact/interact.png"],
+		["exit_building", "Exit Building", "World Interact/exit.png"]
+	]:
+		var button := _action_button(str(definition[1]), str(definition[0]))
+		_set_button_texture(button, str(definition[2]))
+		# Context actions are deliberately invisible until the game finds a target.
+		button.visible = false
+		button.modulate.a = 0.0
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		context_grid.add_child(button)
+		context_buttons[str(definition[0])] = button
+
+	driving_grid = GridContainer.new()
+	driving_grid.add_theme_constant_override("h_separation", 6)
+	driving_grid.add_theme_constant_override("v_separation", 6)
+	driving_grid.visible = false
+	gameplay_ui.add_child(driving_grid)
+	for definition in [
+		["THROTTLE", "throttle", "Vehicle HUD/throttle.png", true],
+		["BRAKE", "brake", "Vehicle HUD/brake.png", true],
+		["DRIFT / RAM", "drift", "Vehicle HUD/drift.png", true],
+		["EXIT", "exit_vehicle", "World Interact/exit.png", false],
+		["REPAIR KIT", "repair_vehicle", "World Interact/repair.png", false],
+		["PAUSE", "pause", "HUD Slots/pause.png", false]
+	]:
+		var button := _action_button(str(definition[0]), str(definition[1]), not bool(definition[3]))
+		_set_button_texture(button, str(definition[2]))
+		if bool(definition[3]):
+			button.button_down.connect(_on_hold_action.bind(str(definition[1]), true))
+			button.button_up.connect(_on_hold_action.bind(str(definition[1]), false))
+		driving_grid.add_child(button)
+		driving_buttons[str(definition[1])] = button
+
+	aim_label = _label("HOLD RIGHT STICK TO AIM", 13)
+	aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	aim_label.clip_text = true
+	aim_label.visible = false
+	gameplay_ui.add_child(aim_label)
 
 	toast_label = _label("", 18)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -152,15 +236,24 @@ func _build_modal() -> void:
 func _layout() -> void:
 	if gameplay_ui == null:
 		return
+	if creation_preview != null and modal_root.visible:
+		var creator_width := maxf(280.0, size.x) if size.x > 0.0 else 1280.0
+		var horizontal := creator_width >= 700.0
+		if horizontal != creation_horizontal:
+			show_character_creation(creation_hero)
+			return
 	var viewport_size := Vector2(1280, 720) if size.x <= 0.0 or size.y <= 0.0 else size
 	var portrait := viewport_size.y > viewport_size.x
 	var compact := viewport_size.x < 600.0 or viewport_size.y < 500.0
 	var tiny := viewport_size.x < 340.0
-	status_panel.position = Vector2(12, 12)
-	var status_width := minf(360.0, maxf(180.0, viewport_size.x - 24.0))
-	if not compact:
+	status_panel.position = Vector2(10, 10)
+	var status_width := minf(360.0, maxf(180.0, viewport_size.x - 20.0))
+	if compact:
+		# Keep the status card out of the right-hand touch-control column.
+		status_width = clampf(viewport_size.x * 0.32, 108.0, 170.0)
+	else:
 		status_width = minf(360.0, maxf(250.0, viewport_size.x * 0.30))
-	var status_height := clampf(viewport_size.y * 0.30, 150.0, 224.0)
+	var status_height := clampf(viewport_size.y * 0.30, 132.0, 224.0)
 	weight_label.visible = not compact
 	heat_bar.visible = not compact
 	status_panel.size = Vector2(status_width, status_height)
@@ -170,52 +263,105 @@ func _layout() -> void:
 	if show_map:
 		minimap.size = Vector2(170, 170)
 		minimap.position = Vector2(viewport_size.x - 188, 76)
+	location_label.visible = not compact
 	var location_x := status_panel.position.x + status_width + 16.0
-	var location_y := 12.0
-	var location_width := viewport_size.x - location_x - 12.0
+	var location_y := 10.0
+	var location_width := viewport_size.x - location_x - 10.0
 	location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if viewport_size.x < 700.0:
-		location_x = 12.0
-		location_y = status_panel.position.y + status_panel.size.y + 10.0
-		location_width = viewport_size.x - 24.0
-		location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	elif show_map:
-		location_width = minf(location_width, viewport_size.x - 188.0 - location_x - 12.0)
+	if show_map:
+		location_width = minf(location_width, viewport_size.x - 188.0 - location_x - 10.0)
 	location_label.position = Vector2(location_x, location_y)
 	location_label.size = Vector2(maxf(80.0, location_width), 44)
+
 	var joystick_size := 158.0
 	if compact:
 		joystick_size = 132.0
+	if viewport_size.y < 520.0:
+		joystick_size = 108.0
+	if viewport_size.y < 400.0:
+		joystick_size = 84.0
 	if tiny:
-		joystick_size = 96.0
-	elif portrait and viewport_size.x < 420.0:
-		joystick_size = 112.0
-	joystick.custom_minimum_size = Vector2(joystick_size, joystick_size)
-	joystick.size = Vector2(joystick_size, joystick_size)
-	joystick.position = Vector2(18, viewport_size.y - joystick_size - 18)
-	var columns := 2 if portrait or compact else 3
-	action_grid.columns = columns
-	var button_width := 104.0
-	var button_height := 54.0
-	if compact:
-		button_width = 88.0
-		button_height = 48.0
+		joystick_size = minf(joystick_size, 96.0)
 	if portrait and viewport_size.x < 420.0:
-		button_width = 82.0
+		joystick_size = minf(joystick_size, 112.0)
+	if viewport_size.x < 320.0:
+		joystick_size = minf(joystick_size, 88.0)
+	for stick in [joystick, right_joystick]:
+		stick.custom_minimum_size = Vector2(joystick_size, joystick_size)
+		stick.size = Vector2(joystick_size, joystick_size)
+	joystick.position = Vector2(10, viewport_size.y - joystick_size - 10)
+	right_joystick.position = Vector2(viewport_size.x - joystick_size - 10, viewport_size.y - joystick_size - 10)
+
+	var columns := 3 if viewport_size.x >= 320.0 else 2
+	var button_width := 92.0
+	var button_height := 48.0
+	if compact:
+		button_width = clampf((viewport_size.x * 0.34 - 12.0) / 3.0, 48.0, 76.0)
+		button_height = 42.0
+	if viewport_size.y < 500.0:
+		button_width = minf(button_width, 68.0)
+		button_height = 36.0
 	if tiny:
-		button_width = 72.0
-		button_height = 44.0
-	for button in action_grid.get_children():
-		button.custom_minimum_size = Vector2(button_width, button_height)
-	var grid_width := button_width * float(columns) + 7.0 * float(columns - 1)
-	var rows := int(ceil(float(action_grid.get_child_count()) / float(columns)))
-	var grid_height := button_height * float(rows) + 7.0 * float(rows - 1)
-	action_grid.size = Vector2(grid_width, grid_height)
-	var grid_x := maxf(12.0, viewport_size.x - grid_width - 18.0)
-	grid_x = maxf(grid_x, joystick.position.x + joystick_size + 8.0)
-	action_grid.position = Vector2(grid_x, viewport_size.y - grid_height - 18.0)
+		button_width = minf(button_width, 60.0)
+		button_height = minf(button_height, 38.0)
+	if viewport_size.x < 320.0:
+		button_width = 58.0
+	for grid in [action_grid, context_grid, driving_grid]:
+		grid.columns = columns
+		for button in grid.get_children():
+			button.custom_minimum_size = Vector2(button_width, button_height)
+			button.add_theme_font_size_override("font_size", 11 if compact else 14)
+
+	# Stack the contextual and utility grids above the right stick. This keeps
+	# both thumbs clear even on narrow portrait screens and short landscape screens.
+	var action_size := _grid_size(action_grid, columns, button_width, button_height, 6.0)
+	var context_size := _grid_size(context_grid, columns, button_width, button_height, 6.0)
+	var driving_size := _grid_size(driving_grid, columns, button_width, button_height, 6.0)
+	var control_width := maxf(action_size.x, maxf(context_size.x, driving_size.x))
+	var control_x := viewport_size.x - control_width - 10.0
+	var aim_space := 28.0 if aim_label.visible else 0.0
+	var right_bottom := right_joystick.position.y - 8.0 - aim_space
+	if not right_joystick.visible:
+		right_bottom = viewport_size.y - 10.0
+	if control_mode == "driving":
+		action_grid.visible = false
+		context_grid.visible = false
+		driving_grid.visible = true
+		driving_grid.size = driving_size
+		driving_grid.position = Vector2(control_x, right_bottom - driving_size.y)
+	else:
+		driving_grid.visible = false
+		action_grid.visible = true
+		context_grid.visible = context_action != "" or secondary_context_action != ""
+		var bottom := right_bottom
+		if context_grid.visible:
+			context_grid.size = context_size
+			context_grid.position = Vector2(control_x, bottom - context_size.y)
+			bottom = context_grid.position.y - 6.0
+		action_grid.size = action_size
+		action_grid.position = Vector2(control_x, bottom - action_size.y)
+		# On exceptionally short screens, move optional utility actions into Pause.
+		if action_grid.position.y < 4.0 and viewport_size.y < 360.0:
+			utility_buttons["event"].visible = false
+			utility_buttons["inventory"].visible = false
+			action_size = _grid_size(action_grid, columns, button_width, button_height, 6.0)
+			action_grid.size = action_size
+			action_grid.position = Vector2(control_x, bottom - action_size.y)
+
+	if aim_label.visible:
+		aim_label.size = Vector2(maxf(150.0, joystick_size * 1.5), 24)
+		aim_label.position = Vector2(right_joystick.position.x + joystick_size * 0.5 - aim_label.size.x * 0.5, right_joystick.position.y - 28.0)
 	toast_label.position = Vector2(20, maxf(status_panel.position.y + status_panel.size.y + 58.0, viewport_size.y * 0.24))
 	toast_label.size = Vector2(maxf(80.0, viewport_size.x - 40.0), 70)
+
+
+func _grid_size(grid: GridContainer, columns: int, button_width: float, button_height: float, separation: float) -> Vector2:
+	var visible_count := 0
+	for child in grid.get_children():
+		if child.visible:
+			visible_count += 1
+	var rows := maxi(1, int(ceil(float(visible_count) / float(columns))))
+	return Vector2(button_width * float(columns) + separation * float(columns - 1), button_height * float(rows) + separation * float(rows - 1))
 
 
 func show_main_menu(has_save: bool) -> void:
@@ -242,8 +388,9 @@ func show_character_creation(hero: Dictionary) -> void:
 	_add_title("CREATE YOUR CHARACTER")
 	_add_label("Choose %d modular layers. Every choice appears in the live preview and is saved with your character." % GameDataScript.appearance_layers().size(), 15)
 	var available_width := maxf(280.0, size.x) if size.x > 0.0 else 1280.0
+	creation_horizontal = available_width >= 700.0
 	var hero_row: Container
-	if available_width < 700.0:
+	if not creation_horizontal:
 		hero_row = VBoxContainer.new()
 	else:
 		hero_row = HBoxContainer.new()
@@ -277,6 +424,23 @@ func show_character_creation(hero: Dictionary) -> void:
 	preview_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	preview_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side.add_child(preview_note)
+	var pose_caption := _label("POSE / ANIMATION", 14)
+	pose_caption.add_theme_color_override("font_color", Color(0.35, 0.95, 1.0))
+	side.add_child(pose_caption)
+	creation_pose_option = OptionButton.new()
+	creation_pose_option.custom_minimum_size = Vector2(110, 40)
+	_style_option(creation_pose_option)
+	var pose_index := 0
+	var poses: Array = CharacterPreviewScript.poses()
+	for i in range(poses.size()):
+		var pose_id := str(poses[i])
+		creation_pose_option.add_item(CharacterPreviewScript.pose_label(pose_id))
+		creation_pose_option.set_item_metadata(i, pose_id)
+		if pose_id == str(creation_hero.get("preview_pose", "idle")):
+			pose_index = i
+	creation_pose_option.select(pose_index)
+	creation_pose_option.item_selected.connect(_on_pose_selected)
+	side.add_child(creation_pose_option)
 	var random_button := _small_button("Randomize Look", "randomize_look")
 	random_button.custom_minimum_size = Vector2(0, 42)
 	side.add_child(random_button)
@@ -287,6 +451,7 @@ func show_character_creation(hero: Dictionary) -> void:
 	back_button.custom_minimum_size = Vector2(0, 38)
 	side.add_child(back_button)
 	creation_preview.set_hero(creation_hero)
+	creation_preview.set_pose(str(creation_hero.get("preview_pose", "idle")))
 	var grid := GridContainer.new()
 	grid.columns = 4 if available_width >= 1000.0 else (2 if available_width >= 340.0 else 1)
 	grid.add_theme_constant_override("h_separation", 10)
@@ -323,6 +488,68 @@ func show_character_creation(hero: Dictionary) -> void:
 func show_game_hud() -> void:
 	modal_root.visible = false
 	gameplay_ui.visible = true
+
+
+func set_control_mode(value: String) -> void:
+	if control_mode == value:
+		return
+	control_mode = value
+	var driving := value == "driving"
+	right_joystick.visible = not driving
+	action_grid.visible = not driving
+	context_grid.visible = not driving and (context_action != "" or secondary_context_action != "")
+	driving_grid.visible = driving
+	if driving:
+		right_joystick.reset()
+		set_aim_state(false, "")
+	_layout()
+
+
+func set_context(action: String, label: String = "", secondary_action: String = "", secondary_label: String = "") -> void:
+	if context_action == action and context_label == label and secondary_context_action == secondary_action and secondary_context_label == secondary_label:
+		return
+	context_action = action
+	context_label = label
+	secondary_context_action = secondary_action
+	secondary_context_label = secondary_label
+	for key in context_buttons.keys():
+		var button: Button = context_buttons[key]
+		var is_primary := key == action
+		var is_secondary := key == secondary_action
+		var show_button := (is_primary or is_secondary) and control_mode != "driving"
+		button.visible = show_button
+		button.modulate.a = 1.0 if show_button else 0.0
+		button.mouse_filter = Control.MOUSE_FILTER_STOP if show_button else Control.MOUSE_FILTER_IGNORE
+		if is_primary:
+			button.text = label if not label.is_empty() else str(key).to_upper()
+		elif is_secondary:
+			button.text = secondary_label if not secondary_label.is_empty() else str(key).to_upper()
+	_layout()
+
+
+func set_aim_state(active: bool, text: String = "") -> void:
+	var show_aim := active and control_mode != "driving"
+	if aim_label.visible == show_aim and aim_label.text == text:
+		return
+	aim_label.visible = show_aim
+	aim_label.text = text
+	_layout()
+
+
+func _on_aim_moved(value: Vector2) -> void:
+	aim_changed.emit(value)
+
+
+func _on_aim_released(value: Vector2) -> void:
+	aim_released.emit(value)
+
+
+func _on_aim_cancelled() -> void:
+	aim_cancelled.emit()
+
+
+func _on_hold_action(action: String, pressed: bool) -> void:
+	hold_action_requested.emit(action, pressed)
 
 
 func show_pause() -> void:
@@ -472,6 +699,14 @@ func update_hud(state: Dictionary) -> void:
 	weapon_label.text = "%s  |  AMMO %d" % [str(state.get("weapon", "FISTS")), int(state.get("ammo", 0))]
 	weight_label.text = "WEIGHT %.1f / %.1f" % [float(state.get("weight", 0.0)), float(state.get("weight_limit", 30.0))]
 	location_label.text = "%s  |  %s" % [str(state.get("district", "DISTRICT")), str(state.get("weather", "DAY / CLEAR"))]
+	var driving := bool(state.get("driving", false))
+	set_control_mode("driving" if driving else "foot")
+	if driving:
+		weapon_label.text = "VEHICLE  |  HP %d / %d  |  %d" % [int(state.get("vehicle_hp", 0.0)), int(state.get("vehicle_max_hp", 1.0)), int(state.get("speed", 0.0))]
+	if state.has("context_action"):
+		set_context(str(state.get("context_action", "")), str(state.get("context_label", "")), str(state.get("secondary_context_action", "")), str(state.get("secondary_context_label", "")))
+	if state.has("aim_active"):
+		set_aim_state(bool(state.get("aim_active", false)), str(state.get("aim_text", "")))
 	if minimap != null:
 		minimap.update_world(state)
 
@@ -502,6 +737,14 @@ func _on_menu_button(action: String, value: Variant = null) -> void:
 func _on_name_changed(value: String) -> void:
 	creation_hero["name"] = value.to_upper()
 	_refresh_creation_preview()
+
+
+func _on_pose_selected(index: int) -> void:
+	if creation_pose_option == null or creation_preview == null:
+		return
+	var pose := str(creation_pose_option.get_item_metadata(index))
+	creation_hero["preview_pose"] = pose
+	creation_preview.set_pose(pose)
 
 
 func _on_appearance_selected(index: int, layer_id: String) -> void:
@@ -540,10 +783,12 @@ func _randomize_look() -> void:
 func _refresh_creation_preview() -> void:
 	if creation_preview != null:
 		creation_preview.set_hero(creation_hero)
+		creation_preview.set_pose(str(creation_hero.get("preview_pose", "idle")))
 
 
 func _clear_modal() -> void:
 	creation_preview = null
+	creation_pose_option = null
 	for child in modal_content.get_children():
 		modal_content.remove_child(child)
 		child.queue_free()
@@ -584,17 +829,36 @@ func _small_button(text: String, action: String, value: Variant = null) -> Butto
 	return button
 
 
-func _action_button(text: String, action: String) -> Button:
+func _action_button(text: String, action: String, connect_pressed: bool = true) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
 	_style_button(button, 15, Color(0.20, 0.72, 0.88))
-	button.pressed.connect(_on_action_pressed.bind(action))
+	if connect_pressed:
+		button.pressed.connect(_on_action_pressed.bind(action))
 	return button
 
 
 func _on_action_pressed(action: String) -> void:
 	action_requested.emit(action)
+
+
+func _load_button_texture(relative_path: String) -> Texture2D:
+	var path := "res://assets/ui/buttons/" + relative_path
+	if not ResourceLoader.exists(path):
+		return null
+	var resource := load(path)
+	return resource as Texture2D
+
+
+func _set_button_texture(button: Button, relative_path: String) -> void:
+	var texture := _load_button_texture(relative_path)
+	if texture == null:
+		return
+	button.icon = texture
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 22)
+	button.add_theme_constant_override("h_separation", 3)
 
 
 func _label(text: String, font_size: int = 15) -> Label:
