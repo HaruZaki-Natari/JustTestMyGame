@@ -125,11 +125,9 @@ static func apply_appearance(hero: Dictionary, layer_id: String, value: Variant)
 		"shoes": hero["shoes"] = value
 		"hat":
 			hero["hat"] = str(value)
-			var equipment: Dictionary = hero["equipment"]
 			equipment["hat"] = str(value)
 			hero["equipment"] = equipment
 		"glasses", "mask", "backpack", "jacket", "tattoo":
-			var equipment: Dictionary = hero["equipment"]
 			equipment[layer_id] = str(value)
 			hero["equipment"] = equipment
 

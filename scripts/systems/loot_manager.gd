@@ -85,7 +85,7 @@ func draw_pickups(canvas: CanvasItem, view_rect: Rect2) -> void:
 		if not view_rect.grow(40.0).has_point(pos):
 			continue
 		var bob := sin(float(pickup["age"]) * 4.0) * 3.0
-		var color := GameDataScript.rarity_color(str(pickup["rarity"]))
+		var color: Color = GameDataScript.rarity_color(str(pickup["rarity"]))
 		canvas.draw_circle(pos + Vector2(0, 10), 12.0, Color(0.02, 0.03, 0.08, 0.35))
 		canvas.draw_rect(Rect2(pos + Vector2(-8, -8 + bob), Vector2(16, 16)), color)
 		canvas.draw_rect(Rect2(pos + Vector2(-8, -8 + bob), Vector2(16, 16)), color.lightened(0.35), false, 2.0)

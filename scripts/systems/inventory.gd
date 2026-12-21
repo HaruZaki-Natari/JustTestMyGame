@@ -159,7 +159,7 @@ static func craft_recipe(inventory: Dictionary, hero: Dictionary, recipe_id: Str
 		if str(recipe["kind"]) == "ammo":
 			inventory["ammo"] = int(inventory.get("ammo", 0)) + 12
 			return {"success": true, "message": "Crafted 12 ammo."}
-		var result := GameDataScript.weapon_by_id(recipe_id)
+		var result: Dictionary = GameDataScript.weapon_by_id(recipe_id)
 		if not add_weapon(inventory, result, hero):
 			return {"success": false, "message": "Could not add crafted weapon."}
 		return {"success": true, "message": "Crafted " + str(result["name"]) + "."}

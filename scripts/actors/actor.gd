@@ -220,7 +220,7 @@ func draw_pixel(canvas: CanvasItem, show_health: bool = false) -> void:
 	elif str(equipment.get("tattoo", "NONE")) == "BOLT":
 		canvas.draw_line(base + Vector2(-12, 0), base + Vector2(-8, 8), Color(0.95, 0.75, 0.25), 2.0, true)
 	if not weapon.is_empty():
-		var weapon_color := GameDataScript.rarity_color(str(weapon["rarity"]))
+		var weapon_color: Color = GameDataScript.rarity_color(str(weapon["rarity"]))
 		canvas.draw_line(hand, hand + aim * (22.0 if str(weapon["type"]) == "melee" else 16.0), outline, 6.0, true)
 		canvas.draw_line(hand, hand + aim * (20.0 if str(weapon["type"]) == "melee" else 14.0), weapon_color, 3.0, true)
 	var hair: Color = hero["hair"]
