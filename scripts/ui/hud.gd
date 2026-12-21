@@ -8,11 +8,14 @@ const GameDataScript = preload("res://scripts/core/game_data.gd")
 const InventoryScript = preload("res://scripts/systems/inventory.gd")
 const ProgressionScript = preload("res://scripts/systems/progression.gd")
 const JoystickScript = preload("res://scripts/ui/touch_joystick.gd")
+const CharacterPreviewScript = preload("res://scripts/ui/character_preview.gd")
+const MinimapScript = preload("res://scripts/ui/minimap.gd")
 
 var gameplay_ui: Control
 var modal_root: Control
 var modal_content: VBoxContainer
 var joystick: Control
+var minimap: Control
 var action_grid: GridContainer
 var status_panel: PanelContainer
 var health_label: Label
@@ -28,6 +31,7 @@ var heat_bar: ProgressBar
 var toast_timer: float = 0.0
 var creation_hero: Dictionary = {}
 var creation_controls: Dictionary = {}
+var creation_preview: Control
 var sound_muted: bool = false
 var save_return_action: String = "pause"
 var inventory_return_action: String = "resume"
@@ -77,6 +81,9 @@ func _build_gameplay_ui() -> void:
 	location_label = _label("GOLDEN HEIGHTS  |  DAY / CLEAR", 16)
 	location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	gameplay_ui.add_child(location_label)
+
+	minimap = MinimapScript.new()
+	gameplay_ui.add_child(minimap)
 
 	joystick = JoystickScript.new()
 	joystick.moved.connect(_on_joystick_moved)
@@ -139,28 +146,69 @@ func _build_modal() -> void:
 func _layout() -> void:
 	if gameplay_ui == null:
 		return
-	var portrait := size.y > size.x
-	var compact := size.x < 600.0 or size.y < 480.0
+	var viewport_size := Vector2(1280, 720) if size.x <= 0.0 or size.y <= 0.0 else size
+	var portrait := viewport_size.y > viewport_size.x
+	var compact := viewport_size.x < 600.0 or viewport_size.y < 500.0
+	var tiny := viewport_size.x < 340.0
 	status_panel.position = Vector2(12, 12)
-	status_panel.size = Vector2(minf(350.0, size.x - 24.0), 190.0 if not compact else 164.0)
-	location_label.position = Vector2(maxf(12.0, size.x * 0.42), 12)
-	location_label.size = Vector2(minf(size.x * 0.56, 500.0), 48)
-	var joystick_size := 122.0 if compact else 150.0
+	var status_width := minf(360.0, maxf(180.0, viewport_size.x - 24.0))
+	if not compact:
+		status_width = minf(360.0, maxf(250.0, viewport_size.x * 0.30))
+	var status_height := clampf(viewport_size.y * 0.30, 150.0, 224.0)
+	status_panel.size = Vector2(status_width, status_height)
+	weight_label.visible = not compact
+	heat_bar.visible = not compact
+	var show_map := not compact and viewport_size.x >= 760.0 and viewport_size.y >= 500.0
+	minimap.visible = show_map
+	if show_map:
+		minimap.size = Vector2(170, 170)
+		minimap.position = Vector2(viewport_size.x - 188, 76)
+	var location_x := status_panel.position.x + status_width + 16.0
+	var location_y := 12.0
+	var location_width := viewport_size.x - location_x - 12.0
+	location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if viewport_size.x < 700.0:
+		location_x = 12.0
+		location_y = status_panel.position.y + status_height + 10.0
+		location_width = viewport_size.x - 24.0
+		location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	elif show_map:
+		location_width = minf(location_width, viewport_size.x - 188.0 - location_x - 12.0)
+	location_label.position = Vector2(location_x, location_y)
+	location_label.size = Vector2(maxf(80.0, location_width), 44)
+	var joystick_size := 158.0
+	if compact:
+		joystick_size = 132.0
+	if tiny:
+		joystick_size = 96.0
+	elif portrait and viewport_size.x < 420.0:
+		joystick_size = 112.0
+	joystick.custom_minimum_size = Vector2(joystick_size, joystick_size)
 	joystick.size = Vector2(joystick_size, joystick_size)
-	joystick.position = Vector2(18, size.y - joystick_size - 18)
+	joystick.position = Vector2(18, viewport_size.y - joystick_size - 18)
 	var columns := 2 if portrait or compact else 3
 	action_grid.columns = columns
-	var button_width := 82.0 if compact else 94.0
-	var button_height := 43.0 if compact else 49.0
+	var button_width := 104.0
+	var button_height := 54.0
+	if compact:
+		button_width = 88.0
+		button_height = 48.0
+	if portrait and viewport_size.x < 420.0:
+		button_width = 82.0
+	if tiny:
+		button_width = 72.0
+		button_height = 44.0
 	for button in action_grid.get_children():
 		button.custom_minimum_size = Vector2(button_width, button_height)
 	var grid_width := button_width * float(columns) + 7.0 * float(columns - 1)
 	var rows := int(ceil(float(action_grid.get_child_count()) / float(columns)))
 	var grid_height := button_height * float(rows) + 7.0 * float(rows - 1)
 	action_grid.size = Vector2(grid_width, grid_height)
-	action_grid.position = Vector2(size.x - grid_width - 18, size.y - grid_height - 18)
-	toast_label.position = Vector2(20, maxf(205.0, size.y * 0.22))
-	toast_label.size = Vector2(size.x - 40, 70)
+	var grid_x := maxf(12.0, viewport_size.x - grid_width - 18.0)
+	grid_x = maxf(grid_x, joystick.position.x + joystick_size + 8.0)
+	action_grid.position = Vector2(grid_x, viewport_size.y - grid_height - 18.0)
+	toast_label.position = Vector2(20, maxf(status_panel.position.y + status_height + 58.0, viewport_size.y * 0.24))
+	toast_label.size = Vector2(maxf(80.0, viewport_size.x - 40.0), 70)
 
 
 func show_main_menu(has_save: bool) -> void:
@@ -185,23 +233,72 @@ func show_character_creation(hero: Dictionary) -> void:
 	creation_controls.clear()
 	_clear_modal()
 	_add_title("CREATE YOUR CHARACTER")
-	_add_label("Choose 14 modular appearance layers. All choices are saved with your character.", 15)
+	_add_label("Choose %d modular layers. Every choice appears in the live preview and is saved with your character." % GameDataScript.appearance_layers().size(), 15)
+	var available_width := maxf(280.0, size.x) if size.x > 0.0 else 1280.0
+	var hero_row: Container
+	if available_width < 700.0:
+		hero_row = VBoxContainer.new()
+	else:
+		hero_row = HBoxContainer.new()
+	hero_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_row.add_theme_constant_override("separation", 18)
+	modal_content.add_child(hero_row)
+	creation_preview = CharacterPreviewScript.new()
+	creation_preview.custom_minimum_size = Vector2(0, 270) if available_width < 700.0 else Vector2(320, 320)
+	creation_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	creation_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hero_row.add_child(creation_preview)
+	var side := VBoxContainer.new()
+	side.custom_minimum_size = Vector2(0, 0) if available_width < 700.0 else Vector2(280, 0)
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.add_theme_constant_override("separation", 10)
+	hero_row.add_child(side)
 	var name_edit := LineEdit.new()
 	name_edit.text = str(creation_hero.get("name", "ROOK"))
 	name_edit.placeholder_text = "Character name"
+	name_edit.custom_minimum_size = Vector2(0, 42)
+	name_edit.add_theme_stylebox_override("normal", _button_style(Color(0.07, 0.12, 0.20), Color(0.25, 0.65, 0.80)))
+	name_edit.add_theme_color_override("font_color", Color(0.90, 0.98, 1.0))
+	name_edit.add_theme_color_override("font_placeholder_color", Color(0.55, 0.68, 0.78))
+	name_edit.add_theme_font_size_override("font_size", 16)
 	name_edit.text_changed.connect(_on_name_changed)
-	modal_content.add_child(name_edit)
+	side.add_child(name_edit)
+	var preview_caption := _label("LIVE PREVIEW  |  ALL LAYERS", 14)
+	preview_caption.add_theme_color_override("font_color", Color(0.35, 0.95, 1.0))
+	side.add_child(preview_caption)
+	var preview_note := _label("Mix colors, hair, face, clothing, gear and scars. Changes appear instantly.", 14)
+	preview_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	preview_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.add_child(preview_note)
+	var random_button := _small_button("Randomize Look", "randomize_look")
+	random_button.custom_minimum_size = Vector2(0, 42)
+	side.add_child(random_button)
+	var start_button := _small_button("Start Game", "start_game", creation_hero)
+	start_button.custom_minimum_size = Vector2(0, 46)
+	side.add_child(start_button)
+	var back_button := _small_button("Back", "main_menu")
+	back_button.custom_minimum_size = Vector2(0, 38)
+	side.add_child(back_button)
+	creation_preview.set_hero(creation_hero)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 4 if available_width >= 1000.0 else (2 if available_width >= 340.0 else 1)
 	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 7)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal_content.add_child(grid)
 	for layer in GameDataScript.appearance_layers():
 		var layer_id := str(layer["id"])
-		var label := _label(str(layer["label"]), 14)
-		grid.add_child(label)
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", _card_style())
+		var card_box := VBoxContainer.new()
+		card_box.add_theme_constant_override("separation", 5)
+		card.add_child(card_box)
+		card_box.add_child(_label(str(layer["label"]), 14))
 		var option := OptionButton.new()
-		option.custom_minimum_size = Vector2(190, 34)
+		option.custom_minimum_size = Vector2(110, 40)
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_option(option)
 		var options: Array = layer["options"]
 		var selected := 0
 		for i in range(options.size()):
@@ -211,11 +308,9 @@ func show_character_creation(hero: Dictionary) -> void:
 				selected = i
 		option.select(selected)
 		option.item_selected.connect(_on_appearance_selected.bind(layer_id))
-		grid.add_child(option)
+		card_box.add_child(option)
+		grid.add_child(card)
 		creation_controls[layer_id] = option
-	_add_menu_button("Randomize Look", "randomize_look")
-	_add_menu_button("Start Game", "start_game", creation_hero)
-	_add_menu_button("Back", "main_menu")
 
 
 func show_game_hud() -> void:
@@ -370,6 +465,8 @@ func update_hud(state: Dictionary) -> void:
 	weapon_label.text = "%s  |  AMMO %d" % [str(state.get("weapon", "FISTS")), int(state.get("ammo", 0))]
 	weight_label.text = "WEIGHT %.1f / %.1f" % [float(state.get("weight", 0.0)), float(state.get("weight_limit", 30.0))]
 	location_label.text = "%s  |  %s" % [str(state.get("district", "DISTRICT")), str(state.get("weather", "DAY / CLEAR"))]
+	if minimap != null:
+		minimap.update_world(state)
 
 
 func show_toast(text: String) -> void:
@@ -397,11 +494,13 @@ func _on_menu_button(action: String, value: Variant = null) -> void:
 
 func _on_name_changed(value: String) -> void:
 	creation_hero["name"] = value.to_upper()
+	_refresh_creation_preview()
 
 
 func _on_appearance_selected(index: int, layer_id: String) -> void:
 	var option: OptionButton = creation_controls[layer_id]
 	GameDataScript.apply_appearance(creation_hero, layer_id, option.get_item_metadata(index))
+	_refresh_creation_preview()
 
 
 func _current_appearance_value(hero: Dictionary, layer_id: String) -> Variant:
@@ -414,6 +513,9 @@ func _current_appearance_value(hero: Dictionary, layer_id: String) -> Variant:
 		"shirt": return hero.get("shirt", Color(0.20, 0.75, 0.90))
 		"pants": return hero.get("pants", Color(0.16, 0.20, 0.32))
 		"shoes": return hero.get("shoes", Color(0.90, 0.90, 0.95))
+		"shirt_style": return str(hero.get("equipment", {}).get("shirt", "TSHIRT"))
+		"pants_style": return str(hero.get("equipment", {}).get("pants", "JEANS"))
+		"shoe_style": return str(hero.get("equipment", {}).get("shoes", "SNEAKERS"))
 	var equipment: Dictionary = hero.get("equipment", {})
 	return equipment.get(layer_id, "NONE")
 
@@ -425,9 +527,16 @@ func _randomize_look() -> void:
 		var index := randi() % option.item_count
 		option.select(index)
 		GameDataScript.apply_appearance(creation_hero, layer_id, option.get_item_metadata(index))
+	_refresh_creation_preview()
+
+
+func _refresh_creation_preview() -> void:
+	if creation_preview != null:
+		creation_preview.set_hero(creation_hero)
 
 
 func _clear_modal() -> void:
+	creation_preview = null
 	for child in modal_content.get_children():
 		modal_content.remove_child(child)
 		child.queue_free()
@@ -436,6 +545,7 @@ func _clear_modal() -> void:
 func _add_title(text: String) -> void:
 	var label := _label(text, 27)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", Color(0.55, 0.95, 1.0))
 	modal_content.add_child(label)
 
 
@@ -449,7 +559,8 @@ func _add_label(text: String, font_size: int = 15) -> Label:
 func _add_menu_button(text: String, action: String, value: Variant = null) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(0, 42)
+	button.custom_minimum_size = Vector2(0, 44)
+	_style_button(button)
 	button.pressed.connect(_on_menu_button.bind(action, value))
 	modal_content.add_child(button)
 	return button
@@ -458,7 +569,8 @@ func _add_menu_button(text: String, action: String, value: Variant = null) -> Bu
 func _small_button(text: String, action: String, value: Variant = null) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(82, 32)
+	button.custom_minimum_size = Vector2(82, 36)
+	_style_button(button, 14)
 	button.pressed.connect(_on_menu_button.bind(action, value))
 	return button
 
@@ -467,6 +579,7 @@ func _action_button(text: String, action: String) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
+	_style_button(button, 15, Color(0.20, 0.72, 0.88))
 	button.pressed.connect(_on_action_pressed.bind(action))
 	return button
 
@@ -494,11 +607,57 @@ func _progress_bar(color: Color) -> ProgressBar:
 	return bar
 
 
+func _button_style(fill: Color, border: Color) -> StyleBoxFlat:
+	var style := _flat_style(fill)
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8.0
+	style.content_margin_right = 8.0
+	style.content_margin_top = 5.0
+	style.content_margin_bottom = 5.0
+	return style
+
+
+func _style_button(button: Button, font_size: int = 16, accent: Color = Color(0.25, 0.75, 0.95)) -> void:
+	button.add_theme_stylebox_override("normal", _button_style(Color(0.07, 0.13, 0.22), accent.darkened(0.25)))
+	button.add_theme_stylebox_override("hover", _button_style(Color(0.12, 0.25, 0.34), accent))
+	button.add_theme_stylebox_override("pressed", _button_style(Color(0.16, 0.38, 0.46), accent.lightened(0.20)))
+	button.add_theme_stylebox_override("disabled", _button_style(Color(0.07, 0.09, 0.13), Color(0.20, 0.25, 0.30)))
+	button.add_theme_stylebox_override("focus", _button_style(Color(0.0, 0.0, 0.0, 0.0), accent))
+	button.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	button.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	button.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+	button.add_theme_color_override("font_disabled_color", Color(0.42, 0.48, 0.55))
+	button.add_theme_font_size_override("font_size", font_size)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+func _card_style() -> StyleBoxFlat:
+	var style := _flat_style(Color(0.055, 0.085, 0.15, 0.96))
+	style.border_color = Color(0.20, 0.42, 0.55, 0.85)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 10.0
+	style.content_margin_right = 10.0
+	style.content_margin_top = 8.0
+	style.content_margin_bottom = 8.0
+	return style
+
+
+func _style_option(option: OptionButton) -> void:
+	_style_button(option, 14, Color(0.25, 0.65, 0.80))
+
+
 func _panel_style() -> StyleBoxFlat:
 	var style := _flat_style(Color(0.035, 0.055, 0.12, 0.94))
 	style.border_color = Color(0.25, 0.75, 0.95, 0.85)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(7)
+	style.content_margin_left = 10.0
+	style.content_margin_right = 10.0
+	style.content_margin_top = 8.0
+	style.content_margin_bottom = 8.0
 	return style
 
 

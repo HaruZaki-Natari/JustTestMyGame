@@ -90,6 +90,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if not gameplay_active or paused or modal_open:
+		if hud != null and hud.minimap != null:
+			hud.minimap.queue_redraw()
 		queue_redraw()
 		return
 	var dt := minf(delta, 0.05)
@@ -570,6 +572,7 @@ func _melee_attack(weapon: Dictionary, damage: float) -> void:
 		hit = true
 	if hit:
 		_add_heat(0.35)
+		fx.spawn_shockwave(impact, Color(1.0, 0.75, 0.30), reach * 0.55)
 	fx.spawn_burst(impact, Color(1.0, 0.75, 0.30), 7, 110.0)
 	fx.shake(2.5)
 	fx.stop(0.025)
@@ -655,6 +658,7 @@ func _update_combat(delta: float) -> void:
 func _explode(pos: Vector2, damage: float, kind: String, by_player: bool = true) -> void:
 	var radius := 145.0 if kind == "grenade" or kind == "dynamite" else 105.0
 	fx.spawn_burst(pos, Color(1.0, 0.35, 0.12), 24, 230.0)
+	fx.spawn_shockwave(pos, Color(1.0, 0.45, 0.15), radius)
 	if kind == "molotov":
 		fx.add_fire(pos, 6.0)
 	fx.shake(10.0)
@@ -976,7 +980,13 @@ func _update_hud() -> void:
 		"weight": InventoryScript.total_weight(inventory),
 		"weight_limit": InventoryScript.weight_limit(inventory, hero),
 		"district": str(district.get("name", "DISTRICT")).to_upper(),
-		"weather": weather.label()
+		"weather": weather.label(),
+		"city": city,
+		"world_size": city.world_size,
+		"player_pos": player.pos,
+		"player_facing": player.facing,
+		"npcs": npcs,
+		"event_markers": events.active_markers()
 	})
 
 
@@ -1066,6 +1076,7 @@ func _load_game(slot: int) -> void:
 		city.props = data["props"]
 	if data.has("vehicles"):
 		city.vehicles = data["vehicles"]
+	city.normalize_loaded()
 	hero = data.get("hero", GameDataScript.make_hero())
 	inventory = data.get("inventory", InventoryScript.make_inventory())
 	var defaults: Dictionary = InventoryScript.make_inventory()
