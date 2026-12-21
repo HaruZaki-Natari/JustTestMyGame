@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name TutorialManager
 
 var index: int = 0
 var steps: Array = [

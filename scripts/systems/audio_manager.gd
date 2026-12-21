@@ -1,6 +1,5 @@
 extends Node
 
-class_name GameAudio
 
 const SAMPLE_RATE: int = 22050
 const PLAYER_COUNT: int = 6

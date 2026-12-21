@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name Actor
 
 const GameDataScript = preload("res://scripts/core/game_data.gd")
 

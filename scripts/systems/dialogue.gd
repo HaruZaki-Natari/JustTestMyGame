@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name DialogueManager
 
 var active: bool = false
 var speaker: String = ""

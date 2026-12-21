@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name GameData
 
 const RARITIES: Array = ["Junk", "Common", "Uncommon", "Rare", "Epic", "Legendary"]
 const RARITY_COLORS: Array = [

@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name Inventory
 
 const GameDataScript = preload("res://scripts/core/game_data.gd")
 

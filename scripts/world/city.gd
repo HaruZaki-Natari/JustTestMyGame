@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name City
 
 var world_size: float = 3000.0
 var buildings: Array = []

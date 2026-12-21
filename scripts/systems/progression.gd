@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name Progression
 
 
 static func add_xp(hero: Dictionary, amount: int) -> Array:

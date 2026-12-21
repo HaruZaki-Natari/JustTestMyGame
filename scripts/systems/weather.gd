@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name WeatherSystem
 
 var elapsed: float = 0.0
 var day_length: float = 180.0

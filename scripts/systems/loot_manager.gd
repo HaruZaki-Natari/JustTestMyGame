@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name LootManager
 
 const GameDataScript = preload("res://scripts/core/game_data.gd")
 const MAX_PICKUPS: int = 40

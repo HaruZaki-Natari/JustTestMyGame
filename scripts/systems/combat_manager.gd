@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name CombatManager
 
 const MAX_PROJECTILES: int = 32
 const MAX_POOL: int = 40

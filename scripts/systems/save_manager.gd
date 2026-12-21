@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name SaveManager
 
 const SAVE_DIR := "user://saves"
 

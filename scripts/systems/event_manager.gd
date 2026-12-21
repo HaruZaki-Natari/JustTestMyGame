@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name EventManager
 
 const MAX_ACTIVE_NPCS: int = 24
 const MAX_PARTICLES: int = 110

@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name Vehicle
 
 var data: Dictionary = {}
 var speed: float = 0.0

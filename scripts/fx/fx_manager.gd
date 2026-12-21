@@ -1,6 +1,5 @@
 extends RefCounted
 
-class_name FxManager
 
 const MAX_PARTICLES: int = 110
 const MAX_FIRES: int = 4
