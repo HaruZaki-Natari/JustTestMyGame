@@ -514,9 +514,9 @@ func set_context(action: String, label: String = "", secondary_action: String = 
 	secondary_context_label = secondary_label
 	for key in context_buttons.keys():
 		var button: Button = context_buttons[key]
-		var is_primary := key == action
-		var is_secondary := key == secondary_action
-		var show_button := (is_primary or is_secondary) and control_mode != "driving"
+		var is_primary: bool = str(key) == action
+		var is_secondary: bool = str(key) == secondary_action
+		var show_button: bool = (is_primary or is_secondary) and control_mode != "driving"
 		button.visible = show_button
 		button.modulate.a = 1.0 if show_button else 0.0
 		button.mouse_filter = Control.MOUSE_FILTER_STOP if show_button else Control.MOUSE_FILTER_IGNORE
