@@ -72,9 +72,11 @@ func _input(event: InputEvent) -> void:
 		if mouse_event.button_index == MOUSE_BUTTON_LEFT and finger_index == -2 and not mouse_event.pressed:
 			_finish()
 			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion and finger_index == -2:
-		_update_knob(_local_point(mouse_event.position))
-		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion:
+		var motion_event := event as InputEventMouseMotion
+		if finger_index == -2:
+			_update_knob(_local_point(motion_event.position))
+			get_viewport().set_input_as_handled()
 
 
 func _local_point(global_point: Vector2) -> Vector2:
