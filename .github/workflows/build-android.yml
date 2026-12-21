@@ -33,7 +33,7 @@ jobs:
           HOME: /root
         run: |
           set +e
-          set -uo pipefail
+          set -u
           LOG_FILE=/tmp/chaos-smoke.log
           godot --headless --path . --script res://tests/smoke_test.gd > "$LOG_FILE" 2>&1
           STATUS=$?
