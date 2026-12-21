@@ -35,7 +35,7 @@ godot --headless --path . --editor --quit
 godot --headless --path . --export-debug Android build/android/ChaosDistrict-v0.1-debug.apk
 ```
 
-The GitHub Actions workflow in `.github/workflows/build-android.yml` imports the project, runs a headless gameplay smoke test, exports the debug APK, and uploads it as `ChaosDistrict-v0.1-Android-debug`. The APK is a debug build, not a signed production release.
+The GitHub Actions workflow in `.github/workflows/build-android.yml` imports the project, runs a headless gameplay smoke test, exports a signed debug APK, verifies its signature with Android `apksigner`, and only then uploads it as `ChaosDistrict-v0.1-Android-debug`. CI uses the standard debug-only keystore supplied by the Godot CI image; no keystore or production signing credentials are committed. This is a debug build, not a signed production release. Tagged release publishing is disabled until a separate production signing flow is configured and verified.
 
 ## Validation status
 
