@@ -66,6 +66,10 @@ jobs:
             echo "::error::Headless gameplay smoke test failed with exit code $STATUS"
             exit 1
           fi
+          if ! grep -q 'SMOKE_TEST_OK:' "$LOG_FILE"; then
+            echo "::error::Smoke test did not report SMOKE_TEST_OK"
+            exit 1
+          fi
 
       - name: Export debug APK
         env:

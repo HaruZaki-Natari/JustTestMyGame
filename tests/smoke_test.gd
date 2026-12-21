@@ -9,6 +9,7 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	print("SMOKE_TEST_START")
 	var packed: PackedScene = load("res://scenes/Main.tscn")
 	if packed == null:
 		push_error("SMOKE_TEST: Main scene did not load")
