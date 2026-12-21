@@ -40,7 +40,7 @@ The GitHub Actions workflow in `.github/workflows/build-android.yml` imports the
 ## Validation status
 
 - All 19 GDScript files pass `gdtoolkit` parsing and the Godot 4 `gdscript-analyzer` static diagnostics locally with zero diagnostics.
-- Godot 4.3 CI run [50876675953](https://github.com/HaruZaki-Natari/JustTestMyGame/actions/runs/50876675953) passed project import, per-script `--check-only` checks, the explicit gameplay smoke test (`SMOKE_TEST_OK`), signed Android debug export, `apksigner verify`, and artifact upload.
+- Godot 4.3 CI run [50877077011](https://github.com/HaruZaki-Natari/JustTestMyGame/actions/runs/50877077011) passed project import, per-script `--check-only` checks, the explicit gameplay smoke test (`SMOKE_TEST_OK`), signed Android debug export, `apksigner verify`, and artifact upload.
 - The smoke test covers scene startup, new-game flow, combat/event execution, and save/load round-tripping in a temporary slot.
-- Artifact `17469304654` (`ChaosDistrict-v0.1-Android-debug`) contains `ChaosDistrict-v0.1-debug.apk`. It is a signed debug build, not a signed production release.
+- Artifact `17471600205` (`ChaosDistrict-v0.1-Android-debug`) contains `ChaosDistrict-v0.1-debug.apk`. It is a signed debug build, not a signed production release.
 - APK installation and device performance remain unverified on a physical Android device; download the artifact from the linked Actions run for device testing.
