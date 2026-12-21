@@ -37,14 +37,15 @@ static func make_hero() -> Dictionary:
 		"equipment": {
 			"hat": "NONE", "mask": "NONE", "glasses": "NONE", "shirt": "TSHIRT",
 			"pants": "JEANS", "shoes": "SNEAKERS", "backpack": "NONE",
-			"jacket": "NONE", "tattoo": "NONE"
+			"jacket": "NONE", "tattoo": "NONE", "beard": "NONE",
+			"scars": "NONE", "gloves": "NONE", "knees": "NONE"
 		},
 		"visual_state": {"blood": 0.0, "dust": 0.0, "soot": 0.0, "rain": 0.0}
 	}
 
 
 static func appearance_layers() -> Array:
-	# Fourteen independent layers are exposed in the character creation screen.
+	# Twenty-one independent color, body, and equipment layers are exposed.
 	return [
 		{"id": "skin", "label": "Skin", "options": [
 			{"label": "Sand", "value": Color(0.72, 0.48, 0.32)},
@@ -60,10 +61,14 @@ static func appearance_layers() -> Array:
 		]},
 		{"id": "hair_style", "label": "Hair style", "options": [
 			{"label": "Cropped", "value": 0}, {"label": "Side sweep", "value": 1},
-			{"label": "Top knot", "value": 2}, {"label": "Shaved", "value": 3}
+			{"label": "Top knot", "value": 2}, {"label": "Shaved", "value": 3},
+			{"label": "Long", "value": 4}, {"label": "Braids", "value": 5},
+			{"label": "Mohawk", "value": 6}
 		]},
 		{"id": "face", "label": "Face", "options": [
-			{"label": "Focused", "value": 0}, {"label": "Smirk", "value": 1}, {"label": "Shades", "value": 2}
+			{"label": "Focused", "value": 0}, {"label": "Smirk", "value": 1},
+			{"label": "Shades", "value": 2}, {"label": "Stern", "value": 3},
+			{"label": "Worried", "value": 4}
 		]},
 		{"id": "body", "label": "Build", "options": [
 			{"label": "Lean", "value": 0}, {"label": "Broad", "value": 1}, {"label": "Stocky", "value": 2}
@@ -85,9 +90,22 @@ static func appearance_layers() -> Array:
 			{"label": "Black", "value": Color(0.10, 0.10, 0.14)},
 			{"label": "Red", "value": Color(0.85, 0.20, 0.25)}
 		]},
+		{"id": "shirt_style", "label": "Shirt style", "options": [
+			{"label": "T-shirt", "value": "TSHIRT"}, {"label": "Hoodie", "value": "HOODIE"},
+			{"label": "Armor shirt", "value": "ARMOR"}
+		]},
+		{"id": "pants_style", "label": "Pants style", "options": [
+			{"label": "Jeans", "value": "JEANS"}, {"label": "Cargo", "value": "CARGO"},
+			{"label": "Shorts", "value": "SHORTS"}, {"label": "Tactical", "value": "TACTICAL"}
+		]},
+		{"id": "shoe_style", "label": "Shoe style", "options": [
+			{"label": "Sneakers", "value": "SNEAKERS"}, {"label": "Boots", "value": "BOOTS"},
+			{"label": "Sandals", "value": "SANDALS"}
+		]},
 		{"id": "hat", "label": "Hat", "options": [
 			{"label": "None", "value": "NONE"}, {"label": "Cap", "value": "CAP"},
-			{"label": "Beanie", "value": "BEANIE"}, {"label": "Police cap", "value": "POLICE"}
+			{"label": "Beanie", "value": "BEANIE"}, {"label": "Police cap", "value": "POLICE"},
+			{"label": "Helmet", "value": "HELMET"}
 		]},
 		{"id": "glasses", "label": "Glasses", "options": [
 			{"label": "None", "value": "NONE"}, {"label": "Shades", "value": "SHADES"},
@@ -95,7 +113,7 @@ static func appearance_layers() -> Array:
 		]},
 		{"id": "mask", "label": "Mask", "options": [
 			{"label": "None", "value": "NONE"}, {"label": "Bandana", "value": "BANDANA"},
-			{"label": "Respirator", "value": "RESPIRATOR"}
+			{"label": "Respirator", "value": "RESPIRATOR"}, {"label": "Gas mask", "value": "GAS"}
 		]},
 		{"id": "backpack", "label": "Backpack", "options": [
 			{"label": "None", "value": "NONE"}, {"label": "Satchel", "value": "SATCHEL"},
@@ -103,16 +121,32 @@ static func appearance_layers() -> Array:
 		]},
 		{"id": "jacket", "label": "Jacket", "options": [
 			{"label": "None", "value": "NONE"}, {"label": "Denim", "value": "DENIM"},
-			{"label": "Armor", "value": "ARMOR"}
+			{"label": "Leather", "value": "LEATHER"}, {"label": "Armor", "value": "ARMOR"}
 		]},
 		{"id": "tattoo", "label": "Tattoo", "options": [
 			{"label": "None", "value": "NONE"}, {"label": "Star", "value": "STAR"},
 			{"label": "Bolt", "value": "BOLT"}
+		]},
+		{"id": "beard", "label": "Beard", "options": [
+			{"label": "None", "value": "NONE"}, {"label": "Stubble", "value": "STUBBLE"},
+			{"label": "Full beard", "value": "FULL"}, {"label": "Goatee", "value": "GOATEE"}
+		]},
+		{"id": "scars", "label": "Scars", "options": [
+			{"label": "None", "value": "NONE"}, {"label": "Cheek", "value": "CHEEK"},
+			{"label": "Brow", "value": "BROW"}
+		]},
+		{"id": "gloves", "label": "Hands", "options": [
+			{"label": "Bare", "value": "NONE"}, {"label": "Leather", "value": "LEATHER"},
+			{"label": "Wraps", "value": "WRAPS"}
+		]},
+		{"id": "knees", "label": "Knee pads", "options": [
+			{"label": "None", "value": "NONE"}, {"label": "Street pads", "value": "PADS"}
 		]}
 	]
 
 
 static func apply_appearance(hero: Dictionary, layer_id: String, value: Variant) -> void:
+	normalize_equipment(hero)
 	var equipment: Dictionary = hero["equipment"]
 	match layer_id:
 		"skin": hero["skin"] = value
@@ -123,13 +157,40 @@ static func apply_appearance(hero: Dictionary, layer_id: String, value: Variant)
 		"shirt": hero["shirt"] = value
 		"pants": hero["pants"] = value
 		"shoes": hero["shoes"] = value
-		"hat":
-			hero["hat"] = str(value)
-			equipment["hat"] = str(value)
+		"shirt_style":
+			equipment["shirt"] = str(value)
 			hero["equipment"] = equipment
-		"glasses", "mask", "backpack", "jacket", "tattoo":
+		"pants_style":
+			equipment["pants"] = str(value)
+			hero["equipment"] = equipment
+		"shoe_style":
+			equipment["shoes"] = str(value)
+			hero["equipment"] = equipment
+		"hat", "glasses", "mask":
+			hero[layer_id] = str(value)
 			equipment[layer_id] = str(value)
 			hero["equipment"] = equipment
+		"backpack", "jacket", "tattoo", "beard", "scars", "gloves", "knees":
+			equipment[layer_id] = str(value)
+			hero["equipment"] = equipment
+
+
+static func normalize_equipment(hero: Dictionary) -> void:
+	var current: Dictionary = {}
+	if typeof(hero.get("equipment", null)) == TYPE_DICTIONARY:
+		current = hero["equipment"]
+	# Older saves stored hat/mask/glasses at the top level. Preserve those values
+	# only when the equipment dictionary does not already contain the key.
+	for key in ["hat", "mask", "glasses"]:
+		if not current.has(key) and hero.has(key):
+			current[key] = str(hero[key])
+	var defaults: Dictionary = make_hero()["equipment"]
+	for key in defaults.keys():
+		if not current.has(key):
+			current[key] = defaults[key]
+	hero["equipment"] = current
+	for key in ["hat", "mask", "glasses"]:
+		hero[key] = str(current.get(key, "NONE"))
 
 
 static func make_weapons() -> Array:

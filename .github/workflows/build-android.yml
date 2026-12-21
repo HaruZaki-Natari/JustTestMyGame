@@ -5,6 +5,12 @@ on:
     branches:
       - arena/85ca0633-justtestmygame
   workflow_dispatch:
+    inputs:
+      publish_debug:
+        description: Publish the verified debug APK as a GitHub release
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -138,3 +144,37 @@ jobs:
           name: ChaosDistrict-v0.1-Android-debug
           path: build/android/ChaosDistrict-v0.1-debug.apk
           if-no-files-found: error
+
+  publish-debug:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_debug == true }}
+    needs: android-debug
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download verified APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ChaosDistrict-v0.1-Android-debug
+          path: release-artifact
+
+      - name: Publish GitHub debug release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="v0.1.0-debug"
+          APK_FILE="release-artifact/ChaosDistrict-v0.1-debug.apk"
+          test -s "$APK_FILE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --clobber
+          else
+            gh release create "$TAG" "$APK_FILE" \
+              --target "${{ github.sha }}" \
+              --title "Chaos District v0.1.0 Android Debug" \
+              --notes "Signed Android debug APK for manual installation. Not a Play Store production release." \
+              --prerelease \
+              --latest=false
+          fi
