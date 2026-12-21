@@ -77,8 +77,12 @@ func _build_gameplay_ui() -> void:
 	heat_bar = _progress_bar(Color(1.0, 0.35, 0.20))
 	for control in [health_label, health_bar, level_label, money_label, wanted_label, heat_bar, weapon_label, weight_label]:
 		status_box.add_child(control)
+	for label in [health_label, level_label, money_label, wanted_label, weapon_label, weight_label]:
+		label.clip_text = true
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	location_label = _label("GOLDEN HEIGHTS  |  DAY / CLEAR", 16)
+	location_label.clip_text = true
 	location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	gameplay_ui.add_child(location_label)
 
@@ -136,6 +140,8 @@ func _build_modal() -> void:
 	panel.add_child(margin)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_child(scroll)
 	modal_content = VBoxContainer.new()
 	modal_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -155,9 +161,10 @@ func _layout() -> void:
 	if not compact:
 		status_width = minf(360.0, maxf(250.0, viewport_size.x * 0.30))
 	var status_height := clampf(viewport_size.y * 0.30, 150.0, 224.0)
-	status_panel.size = Vector2(status_width, status_height)
 	weight_label.visible = not compact
 	heat_bar.visible = not compact
+	status_panel.size = Vector2(status_width, status_height)
+	status_panel.size.y = maxf(status_panel.size.y, status_panel.get_combined_minimum_size().y)
 	var show_map := not compact and viewport_size.x >= 760.0 and viewport_size.y >= 500.0
 	minimap.visible = show_map
 	if show_map:
@@ -169,7 +176,7 @@ func _layout() -> void:
 	location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	if viewport_size.x < 700.0:
 		location_x = 12.0
-		location_y = status_panel.position.y + status_height + 10.0
+		location_y = status_panel.position.y + status_panel.size.y + 10.0
 		location_width = viewport_size.x - 24.0
 		location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	elif show_map:
@@ -207,7 +214,7 @@ func _layout() -> void:
 	var grid_x := maxf(12.0, viewport_size.x - grid_width - 18.0)
 	grid_x = maxf(grid_x, joystick.position.x + joystick_size + 8.0)
 	action_grid.position = Vector2(grid_x, viewport_size.y - grid_height - 18.0)
-	toast_label.position = Vector2(20, maxf(status_panel.position.y + status_height + 58.0, viewport_size.y * 0.24))
+	toast_label.position = Vector2(20, maxf(status_panel.position.y + status_panel.size.y + 58.0, viewport_size.y * 0.24))
 	toast_label.size = Vector2(maxf(80.0, viewport_size.x - 40.0), 70)
 
 
@@ -544,6 +551,7 @@ func _clear_modal() -> void:
 
 func _add_title(text: String) -> void:
 	var label := _label(text, 27)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_color_override("font_color", Color(0.55, 0.95, 1.0))
 	modal_content.add_child(label)
@@ -552,6 +560,7 @@ func _add_title(text: String) -> void:
 func _add_label(text: String, font_size: int = 15) -> Label:
 	var label := _label(text, font_size)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal_content.add_child(label)
 	return label
 
