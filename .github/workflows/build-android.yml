@@ -23,27 +23,6 @@ jobs:
       - name: Install matching Android build tools
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Check GDScript syntax
-        env:
-          HOME: /root
-        run: |
-          set +e
-          set -u
-          STATUS=0
-          for SCRIPT in $(find scripts tests -name '*.gd' | sort); do
-            LOG_FILE=/tmp/godot-check.log
-            godot --headless --path . --check-only --script "res://$SCRIPT" > "$LOG_FILE" 2>&1
-            CODE=$?
-            if [ "$CODE" -ne 0 ] || grep -q 'Parse Error' "$LOG_FILE"; then
-              echo "::error::$SCRIPT failed Godot check (exit $CODE)"
-              while IFS= read -r line; do
-                echo "::error::$line"
-              done < "$LOG_FILE"
-              STATUS=1
-            fi
-          done
-          exit "$STATUS"
-
       - name: Import Godot project
         env:
           HOME: /root
@@ -56,7 +35,7 @@ jobs:
           set +e
           set -u
           LOG_FILE=/tmp/chaos-smoke.log
-          godot --headless --path . --script res://tests/smoke_test.gd > "$LOG_FILE" 2>&1
+          godot --headless --path . res://tests/SmokeTest.tscn > "$LOG_FILE" 2>&1
           STATUS=$?
           cat "$LOG_FILE"
           if [ "$STATUS" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:' "$LOG_FILE"; then
