@@ -4,18 +4,16 @@ on:
   push:
     branches:
       - arena/85ca0633-justtestmygame
-    tags:
-      - v0.1.0
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   android-debug:
     runs-on: ubuntu-24.04
     container:
-      image: barichello/godot-ci:4.3
+      image: barichello/godot-ci:4.3@sha256:8d3a9fc683fcaa5b7d8b1c90fa94318402ebb00edeb5f6e2df4bac46665b98ff
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -71,7 +69,7 @@ jobs:
             exit 1
           fi
 
-      - name: Export debug APK
+      - name: Export signed debug APK
         env:
           HOME: /root
         run: |
@@ -90,36 +88,53 @@ jobs:
           fi
           exit "$STATUS"
 
+      - name: Verify APK signature
+        env:
+          HOME: /root
+        run: |
+          set +e
+          set -u
+          APK_FILE=build/android/ChaosDistrict-v0.1-debug.apk
+          APK_SIGNER_DIR="${ANDROID_HOME:-/usr/lib/android-sdk}/build-tools"
+          APKSIGNER="$(command -v apksigner 2>/dev/null)"
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER="$(find "$APK_SIGNER_DIR" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "APK_FILE=$APK_FILE"
+          if [ ! -s "$APK_FILE" ]; then
+            echo "::error::APK file is missing or empty"
+            exit 1
+          fi
+          stat -c 'APK_SIZE=%s' "$APK_FILE"
+          echo "APKSIGNER=$APKSIGNER"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::Android apksigner was not found under $APK_SIGNER_DIR"
+            exit 1
+          fi
+          LOG_FILE=/tmp/chaos-apksigner-verify.log
+          "$APKSIGNER" verify --verbose --print-certs "$APK_FILE" > "$LOG_FILE" 2>&1
+          STATUS=$?
+          cat "$LOG_FILE"
+          if [ "$STATUS" -ne 0 ]; then
+            while IFS= read -r line; do
+              echo "::error::$line"
+            done < "$LOG_FILE"
+            echo "::error::apksigner verify exited with code $STATUS"
+            exit 1
+          fi
+          if ! grep -q 'Number of signers: 1' "$LOG_FILE"; then
+            echo "::error::APK does not contain exactly one verified signer"
+            exit 1
+          fi
+          if ! sha256sum "$APK_FILE"; then
+            echo "::error::Could not calculate APK SHA-256"
+            exit 1
+          fi
+          echo "APK_SIGNATURE_VERIFIED"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ChaosDistrict-v0.1-Android-debug
           path: build/android/ChaosDistrict-v0.1-debug.apk
           if-no-files-found: error
-
-  publish-release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: android-debug
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ChaosDistrict-v0.1-Android-debug
-          path: release-artifact
-
-      - name: Publish tagged release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          APK_FILE="release-artifact/ChaosDistrict-v0.1-debug.apk"
-          if [ ! -f "$APK_FILE" ]; then
-            echo "APK artifact was not found"
-            exit 1
-          fi
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --title "Chaos District $GITHUB_REF_NAME" --notes "Original open-world action sandbox prototype. Debug APK for Android."
-          fi
-          gh release upload "$GITHUB_REF_NAME" "$APK_FILE" --clobber

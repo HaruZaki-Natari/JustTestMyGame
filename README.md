@@ -35,12 +35,12 @@ godot --headless --path . --editor --quit
 godot --headless --path . --export-debug Android build/android/ChaosDistrict-v0.1-debug.apk
 ```
 
-The GitHub Actions workflow in `.github/workflows/build-android.yml` imports the project, runs a headless gameplay smoke test, exports the debug APK, and uploads it as `ChaosDistrict-v0.1-Android-debug`. The APK is a debug build, not a signed production release.
+The GitHub Actions workflow in `.github/workflows/build-android.yml` imports the project, runs a headless gameplay smoke test, exports a signed debug APK, verifies its signature with Android `apksigner`, and only then uploads it as `ChaosDistrict-v0.1-Android-debug`. CI uses the standard debug-only keystore supplied by the Godot CI image, pinned by digest so the debug signing identity remains stable across runs; no keystore or production signing credentials are committed. This is a debug build, not a signed production release. Tagged release publishing is disabled until a separate production signing flow is configured and verified.
 
 ## Validation status
 
 - All 19 GDScript files pass `gdtoolkit` parsing and the Godot 4 `gdscript-analyzer` static diagnostics locally with zero diagnostics.
-- Godot 4.3 CI run [50872452250](https://github.com/HaruZaki-Natari/JustTestMyGame/actions/runs/50872452250) passed project import, per-script `--check-only` checks, the explicit gameplay smoke test (`SMOKE_TEST_OK`), Android debug export, and artifact upload.
+- Godot 4.3 CI run [50877077011](https://github.com/HaruZaki-Natari/JustTestMyGame/actions/runs/50877077011) passed project import, per-script `--check-only` checks, the explicit gameplay smoke test (`SMOKE_TEST_OK`), signed Android debug export, `apksigner verify`, and artifact upload.
 - The smoke test covers scene startup, new-game flow, combat/event execution, and save/load round-tripping in a temporary slot.
-- The resulting artifact is `ChaosDistrict-v0.1-Android-debug`, containing `ChaosDistrict-v0.1-debug.apk`. It is a debug build, not a signed production release.
-- The sandbox could not download the Actions artifact archive into this workspace. APK installation and device performance remain unverified; the artifact is available from the linked Actions run.
+- Artifact `17471600205` (`ChaosDistrict-v0.1-Android-debug`) contains `ChaosDistrict-v0.1-debug.apk`. It is a signed debug build, not a signed production release.
+- APK installation and device performance remain unverified on a physical Android device; download the artifact from the linked Actions run for device testing.
