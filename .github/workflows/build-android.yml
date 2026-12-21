@@ -1,0 +1,125 @@
+name: Build Chaos District Android APK
+
+on:
+  push:
+    branches:
+      - arena/85ca0633-justtestmygame
+    tags:
+      - v0.1.0
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-debug:
+    runs-on: ubuntu-24.04
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install matching Android build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Import Godot project
+        env:
+          HOME: /root
+        run: godot --headless --verbose --path . --editor --quit
+
+      - name: Check GDScript syntax
+        env:
+          HOME: /root
+        run: |
+          set +e
+          set -u
+          STATUS=0
+          for SCRIPT in $(find scripts tests -name '*.gd' | sort); do
+            LOG_FILE=/tmp/godot-check.log
+            godot --headless --path . --check-only --script "res://$SCRIPT" > "$LOG_FILE" 2>&1
+            CODE=$?
+            if [ "$CODE" -ne 0 ] || grep -q 'Parse Error' "$LOG_FILE"; then
+              echo "::error::$SCRIPT failed Godot check (exit $CODE)"
+              while IFS= read -r line; do
+                echo "::error::$line"
+              done < "$LOG_FILE"
+              STATUS=1
+            fi
+          done
+          exit "$STATUS"
+
+      - name: Headless gameplay smoke test
+        env:
+          HOME: /root
+        run: |
+          set +e
+          set -u
+          LOG_FILE=/tmp/chaos-smoke.log
+          timeout 45s godot --headless --path . --quit-after 600 res://tests/SmokeTest.tscn > "$LOG_FILE" 2>&1
+          STATUS=$?
+          cat "$LOG_FILE"
+          if [ "$STATUS" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:' "$LOG_FILE"; then
+            grep -E 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:|ERROR:' "$LOG_FILE" | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            echo "::error::Headless gameplay smoke test failed with exit code $STATUS"
+            exit 1
+          fi
+          if ! grep -q 'SMOKE_TEST_OK:' "$LOG_FILE"; then
+            echo "::error::Smoke test did not report SMOKE_TEST_OK"
+            exit 1
+          fi
+
+      - name: Export debug APK
+        env:
+          HOME: /root
+        run: |
+          set +e
+          set -u
+          mkdir -p build/android
+          EXPORT_DIR="$(readlink -f build/android)"
+          LOG_FILE="/tmp/chaos-export.log"
+          godot --headless --verbose --path . --export-debug "Android" "$EXPORT_DIR/ChaosDistrict-v0.1-debug.apk" > "$LOG_FILE" 2>&1
+          STATUS=$?
+          tail -100 "$LOG_FILE"
+          if [ "$STATUS" -ne 0 ]; then
+            echo "::error::Godot export failed with exit code $STATUS"
+            COMPRESSED_LOG=$(gzip -c "$LOG_FILE" | base64 -w 0)
+            echo "::error title=Godot export log gzip base64::$COMPRESSED_LOG"
+          fi
+          exit "$STATUS"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChaosDistrict-v0.1-Android-debug
+          path: build/android/ChaosDistrict-v0.1-debug.apk
+          if-no-files-found: error
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: android-debug
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ChaosDistrict-v0.1-Android-debug
+          path: release-artifact
+
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          APK_FILE="release-artifact/ChaosDistrict-v0.1-debug.apk"
+          if [ ! -f "$APK_FILE" ]; then
+            echo "APK artifact was not found"
+            exit 1
+          fi
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "Chaos District $GITHUB_REF_NAME" --notes "Original open-world action sandbox prototype. Debug APK for Android."
+          fi
+          gh release upload "$GITHUB_REF_NAME" "$APK_FILE" --clobber
