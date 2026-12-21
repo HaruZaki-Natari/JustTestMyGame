@@ -79,6 +79,7 @@ func _run() -> void:
 	main.inventory["selected_weapon"] = "PISTOL"
 	main.player.action_cooldown = 0.0
 	main._on_aim_changed(Vector2(0.5, 0.0))
+	await get_tree().process_frame
 	main._on_aim_cancelled()
 	if int(main.inventory.get("ammo", 0)) != ammo_before:
 		push_error("SMOKE_TEST: Deadzone cancellation consumed ammo")
@@ -88,6 +89,36 @@ func _run() -> void:
 	main._on_aim_released(Vector2(1.0, 0.0))
 	if int(main.inventory.get("ammo", 0)) != ammo_before - 1:
 		push_error("SMOKE_TEST: Right-stick release did not fire exactly once")
+		get_tree().quit(1)
+		return
+	# Exercise the actual joystick signal path, not only the game callbacks.
+	var touch_ammo := int(main.inventory.get("ammo", 0))
+	var stick = main.hud.right_joystick
+	var center: Vector2 = stick.size * 0.5
+	var press := InputEventScreenTouch.new()
+	press.index = 42
+	press.pressed = true
+	press.position = center
+	stick._gui_input(press)
+	var release := InputEventScreenTouch.new()
+	release.index = 42
+	release.pressed = false
+	release.position = center
+	stick._gui_input(release)
+	if int(main.inventory.get("ammo", 0)) != touch_ammo:
+		push_error("SMOKE_TEST: Joystick deadzone touch consumed ammo")
+		get_tree().quit(1)
+		return
+	main.player.action_cooldown = 0.0
+	stick._gui_input(press)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 42
+	drag.position = center + Vector2(stick.size.x * 0.30, 0.0)
+	stick._gui_input(drag)
+	release.position = drag.position
+	stick._gui_input(release)
+	if int(main.inventory.get("ammo", 0)) != touch_ammo - 1:
+		push_error("SMOKE_TEST: Joystick drag/release did not fire")
 		get_tree().quit(1)
 		return
 	for npc in main.npcs:
@@ -100,6 +131,7 @@ func _run() -> void:
 		get_tree().quit(1)
 		return
 	main._enter_building(0)
+	await get_tree().process_frame
 	if main.current_building_index != 0 or not main.city.buildings[0]["rect"].has_point(main.player.pos):
 		push_error("SMOKE_TEST: Building interior entry failed")
 		get_tree().quit(1)
@@ -135,6 +167,10 @@ func _run() -> void:
 	main.player.action_cooldown = 0.0
 	main._player_attack()
 	main._force_event()
+	if main.city.vehicles.size() > 16:
+		push_error("SMOKE_TEST: Event vehicle cap was exceeded")
+		get_tree().quit(1)
+		return
 	await get_tree().process_frame
 	var snapshot: Dictionary = main._make_save_data()
 	if not SaveManagerScript.save_slot(99, snapshot):

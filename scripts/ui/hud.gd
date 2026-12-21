@@ -306,6 +306,9 @@ func _layout() -> void:
 		button_height = minf(button_height, 38.0)
 	if viewport_size.x < 320.0:
 		button_width = 58.0
+	# Restore optional utility actions after a rotation from a short screen.
+	utility_buttons["event"].visible = viewport_size.y >= 360.0
+	utility_buttons["inventory"].visible = viewport_size.y >= 330.0
 	for grid in [action_grid, context_grid, driving_grid]:
 		grid.columns = columns
 		for button in grid.get_children():
@@ -516,7 +519,9 @@ func set_context(action: String, label: String = "", secondary_action: String = 
 		var button: Button = context_buttons[key]
 		var is_primary: bool = str(key) == action
 		var is_secondary: bool = str(key) == secondary_action
-		var show_button: bool = (is_primary or is_secondary) and control_mode != "driving"
+		# The parent grid is hidden while driving; keeping child visibility in
+		# sync lets the same context reappear immediately after exiting a vehicle.
+		var show_button: bool = is_primary or is_secondary
 		button.visible = show_button
 		button.modulate.a = 1.0 if show_button else 0.0
 		button.mouse_filter = Control.MOUSE_FILTER_STOP if show_button else Control.MOUSE_FILTER_IGNORE

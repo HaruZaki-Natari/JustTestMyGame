@@ -617,7 +617,7 @@ func _update_npcs(delta: float) -> void:
 		var reaction: String = npc.npc_reaction()
 		var move := Vector2.ZERO
 		var fight_target = _nearest_opposing_npc(npc, 260.0)
-		if fight_target != null and (npc.aggressive or not npc.event_id.is_empty()):
+		if fight_target != null and npc.role != "civilian" and (npc.aggressive or not npc.event_id.is_empty()):
 			var to_target: Vector2 = fight_target.pos - npc.pos
 			if to_target.length() > 48.0:
 				move = to_target.normalized()
