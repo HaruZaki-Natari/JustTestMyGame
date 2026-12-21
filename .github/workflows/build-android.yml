@@ -35,7 +35,7 @@ jobs:
           set +e
           set -u
           LOG_FILE=/tmp/chaos-smoke.log
-          godot --headless --path . res://tests/SmokeTest.tscn > "$LOG_FILE" 2>&1
+          timeout 45s godot --headless --path . --quit-after 600 res://tests/SmokeTest.tscn > "$LOG_FILE" 2>&1
           STATUS=$?
           cat "$LOG_FILE"
           if [ "$STATUS" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:' "$LOG_FILE"; then
