@@ -62,12 +62,18 @@ jobs:
         run: |
           TITLE="CI build errors ${{ github.run_id }}"
           BODY_FILE="$RUNNER_TEMP/ci-errors.md"
+          sed -e 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/cargo-test.log" > "$RUNNER_TEMP/cargo-test.clean.log"
           {
             echo "Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             echo "Commit: ${{ github.sha }}"
             echo ""
             echo '```'
-            grep -B1 -A6 -E "^error(\[|:)" "$RUNNER_TEMP/cargo-test.log" | head -n 400
+            grep -B1 -A6 -E "^error(\[|:)" "$RUNNER_TEMP/cargo-test.clean.log" | head -n 400
+            echo '```'
+            echo ""
+            echo "Tail:"
+            echo '```'
+            tail -n 80 "$RUNNER_TEMP/cargo-test.clean.log"
             echo '```'
           } > "$BODY_FILE"
           gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body-file "$BODY_FILE" || echo "issue creation failed"
