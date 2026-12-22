@@ -88,6 +88,9 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -103,6 +106,7 @@ jobs:
 
       - name: Install Android platform, build-tools and NDK
         run: |
+          yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
 
       - name: Install Rust (Android targets)
@@ -137,6 +141,24 @@ jobs:
           name: ChaosDistrict-v0.1.0-Android-arm64
           path: dist/ChaosDistrict-v0.1.0.apk
           if-no-files-found: error
+
+      - name: Report Android build errors to issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh run view "${{ github.run_id }}" --repo "${{ github.repository }}" --log-failed > "$RUNNER_TEMP/failed.log" 2>&1 || true
+          sed -e 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/failed.log" > "$RUNNER_TEMP/failed.clean.log"
+          BODY_FILE="$RUNNER_TEMP/ci-errors-android.md"
+          {
+            echo "Android job failed. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "Commit: ${{ github.sha }}"
+            echo ""
+            echo '```'
+            tail -n 250 "$RUNNER_TEMP/failed.clean.log"
+            echo '```'
+          } > "$BODY_FILE"
+          gh issue create --repo "${{ github.repository }}" --title "CI Android build errors ${{ github.run_id }}" --body-file "$BODY_FILE" || echo "issue creation failed"
 
   release:
     name: Publish GitHub Release
