@@ -105,6 +105,7 @@ jobs:
 
       - name: Install Android SDK commandline tools
         run: |
+          set -eo pipefail
           mkdir -p "$ANDROID_HOME/cmdline-tools"
           curl -fsSL -o "$RUNNER_TEMP/cmdtools.zip" "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
           unzip -q -o "$RUNNER_TEMP/cmdtools.zip" -d "$ANDROID_HOME/cmdline-tools" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
@@ -115,8 +116,9 @@ jobs:
 
       - name: Install Android platform, build-tools and NDK
         run: |
+          set -eo pipefail
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
-          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "platform-tools" "ndk;26.3.11579264" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "platform-tools" "ndk;25.2.9519653" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
       - name: Install Rust (Android targets)
         uses: dtolnay/rust-toolchain@stable
@@ -124,17 +126,21 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
 
       - name: Install cargo-quad-apk
-        run: cargo install cargo-quad-apk 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+        run: |
+          set -eo pipefail
+          cargo install cargo-quad-apk 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
       - name: Build release APK
         env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264
-        run: cargo quad-apk build --release 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/25.2.9519653
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/25.2.9519653
+        run: |
+          set -eo pipefail
+          cargo quad-apk build --release 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
       - name: Collect and verify APK
         run: |
-          set -eu
+          set -euo pipefail
           {
             mkdir -p dist
             APK_SRC="$(find target/android-artifacts -name '*.apk' -type f 2>/dev/null | sort | tail -n 1)"
