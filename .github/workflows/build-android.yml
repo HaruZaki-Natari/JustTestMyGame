@@ -135,13 +135,19 @@ jobs:
       - name: Collect and verify APK
         run: |
           set -eu
-          mkdir -p dist
-          APK_SRC="$(find target/android-artifacts -name '*.apk' -type f | sort | tail -n 1)"
-          echo "Found APK: $APK_SRC"
-          cp "$APK_SRC" dist/ChaosDistrict-v0.1.0.apk
-          ls -lh dist/ChaosDistrict-v0.1.0.apk
-          unzip -l dist/ChaosDistrict-v0.1.0.apk | grep -E '\.so|classes\.dex|AndroidManifest' || true
-          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose --print-certs dist/ChaosDistrict-v0.1.0.apk
+          {
+            mkdir -p dist
+            APK_SRC="$(find target/android-artifacts -name '*.apk' -type f 2>/dev/null | sort | tail -n 1)"
+            if [ -z "$APK_SRC" ]; then
+              APK_SRC="$(find target -name '*.apk' -type f 2>/dev/null | sort | tail -n 1)"
+            fi
+            echo "Found APK: $APK_SRC"
+            test -n "$APK_SRC"
+            cp "$APK_SRC" dist/ChaosDistrict-v0.1.0.apk
+            ls -lh dist/ChaosDistrict-v0.1.0.apk
+            unzip -l dist/ChaosDistrict-v0.1.0.apk | grep -E '\.so|classes\.dex|AndroidManifest' || true
+            "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose --print-certs dist/ChaosDistrict-v0.1.0.apk
+          } 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

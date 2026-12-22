@@ -18,14 +18,17 @@ strip = true
 # Android packaging metadata for cargo-quad-apk.
 # `cargo quad-apk build --release` produces the installable APK.
 [package.metadata.android]
-package = "com.natari.chaosdistrict"
-apk_label = "Chaos District"
-min_sdk_version = 26
+android_version = 34
 target_sdk_version = 34
+min_sdk_version = 26
+build_targets = ["aarch64-linux-android"]
+package_name = "com.natari.chaosdistrict"
+label = "Chaos District"
+version_code = 1
+version_name = "0.1.0"
 assets = "assets/"
 res = "android_res"
 icon = "@mipmap/ic_launcher"
-build_targets = ["aarch64-linux-android"]
 
 [package.metadata.android.activity_attributes]
 "android:exported" = "true"
