@@ -23,9 +23,6 @@ jobs:
     name: Rust tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      issues: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,58 +36,13 @@ jobs:
           sudo apt-get install -y libasound2-dev
 
       - name: Run unit tests
-        run: |
-          set +e
-          cargo test > "$RUNNER_TEMP/cargo-test.log" 2>&1
-          CODE=$?
-          cat "$RUNNER_TEMP/cargo-test.log"
-          if [ "$CODE" -ne 0 ]; then
-            echo "cargo test failed with exit code $CODE"
-            grep -E "^error(\[|:)|^ *-->" "$RUNNER_TEMP/cargo-test.log" | head -n 120 | while IFS= read -r LINE; do
-              echo "::error file=.github/workflows/build-android.yml::$LINE"
-            done
-          fi
-          exit "$CODE"
-
-      - name: Upload cargo log
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: cargo-test-log
-          path: ${{ runner.temp }}/cargo-test.log
-          if-no-files-found: ignore
-
-      - name: Report build errors to issue
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TITLE="CI build errors ${{ github.run_id }}"
-          BODY_FILE="$RUNNER_TEMP/ci-errors.md"
-          sed -e 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/cargo-test.log" > "$RUNNER_TEMP/cargo-test.clean.log"
-          {
-            echo "Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            echo "Commit: ${{ github.sha }}"
-            echo ""
-            echo '```'
-            grep -A 6 -E "^error(\[|:)" "$RUNNER_TEMP/cargo-test.clean.log" | head -n 500
-            echo '```'
-            echo ""
-            echo "Tail:"
-            echo '```'
-            tail -n 80 "$RUNNER_TEMP/cargo-test.clean.log"
-            echo '```'
-          } > "$BODY_FILE"
-          gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body-file "$BODY_FILE" || echo "issue creation failed"
+        run: cargo test
 
   android:
     name: Build signed APK (arm64)
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: read
-      issues: write
     env:
       ANDROID_HOME: /home/runner/android-sdk
     steps:
@@ -215,27 +167,6 @@ jobs:
           name: ChaosDistrict-v0.1.0-Android-arm64
           path: dist/ChaosDistrict-v0.1.0.apk
           if-no-files-found: error
-
-      - name: Report Android build errors to issue
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          LOG="$RUNNER_TEMP/android.log"
-          [ -f "$LOG" ] || echo "no android.log captured" > "$LOG"
-          sed -e 's/\x1b\[[0-9;]*m//g' "$LOG" > "$RUNNER_TEMP/android.clean.log"
-          BODY_FILE="$RUNNER_TEMP/ci-errors-android.md"
-          {
-            echo "Android job failed. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            echo "Commit: ${{ github.sha }}"
-            echo ""
-            echo '```'
-            grep -E "error|libunwind|stub|undefined|Unable" "$RUNNER_TEMP/android.clean.log" | grep -v "warning" | head -n 120
-            echo '--- tail ---'
-            tail -n 60 "$RUNNER_TEMP/android.clean.log"
-            echo '```'
-          } > "$BODY_FILE"
-          gh issue create --repo "${{ github.repository }}" --title "CI Android build errors ${{ github.run_id }}" --body-file "$BODY_FILE" || echo "issue creation failed"
 
   release:
     name: Publish GitHub Release
