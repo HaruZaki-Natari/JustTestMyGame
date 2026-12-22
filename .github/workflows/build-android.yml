@@ -23,6 +23,9 @@ jobs:
     name: Rust tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,6 +54,23 @@ jobs:
           name: cargo-test-log
           path: ${{ runner.temp }}/cargo-test.log
           if-no-files-found: ignore
+
+      - name: Report build errors to issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="CI build errors ${{ github.run_id }}"
+          BODY_FILE="$RUNNER_TEMP/ci-errors.md"
+          {
+            echo "Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "Commit: ${{ github.sha }}"
+            echo ""
+            echo '```'
+            grep -B1 -A6 -E "^error(\[|:)" "$RUNNER_TEMP/cargo-test.log" | head -n 400
+            echo '```'
+          } > "$BODY_FILE"
+          gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body-file "$BODY_FILE" || echo "issue creation failed"
 
   android:
     name: Build signed APK (arm64)
