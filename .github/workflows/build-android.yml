@@ -92,7 +92,7 @@ jobs:
       contents: read
       issues: write
     env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_HOME: ${{ runner.temp }}/android-sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -118,7 +118,7 @@ jobs:
         run: |
           set -eo pipefail
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
-          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "platform-tools" "ndk;25.2.9519653" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;30.0.3" "platform-tools" "ndk;25.2.9519653" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
       - name: Link legacy NDK tool names for cargo-quad-apk
         run: |
@@ -172,6 +172,12 @@ jobs:
           set -eo pipefail
           cargo install cargo-quad-apk 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
+      - name: Install Java 8 (for cargo-quad-apk rt.jar/javac/dx)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+
       - name: Build release APK
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/25.2.9519653
@@ -194,7 +200,9 @@ jobs:
             cp "$APK_SRC" dist/ChaosDistrict-v0.1.0.apk
             ls -lh dist/ChaosDistrict-v0.1.0.apk
             unzip -l dist/ChaosDistrict-v0.1.0.apk | grep -E '\.so|classes\.dex|AndroidManifest' || true
-            "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose --print-certs dist/ChaosDistrict-v0.1.0.apk
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort | tail -n 1)"
+            echo "apksigner: $APKSIGNER"
+            "$APKSIGNER" verify --verbose --print-certs dist/ChaosDistrict-v0.1.0.apk
           } 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
       - name: Upload APK artifact
