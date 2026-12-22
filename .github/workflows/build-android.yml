@@ -39,7 +39,7 @@ jobs:
           if [ "$CODE" -ne 0 ]; then
             echo "cargo test failed with exit code $CODE"
             grep -E "^error(\[|:)|^ *-->" "$RUNNER_TEMP/cargo-test.log" | head -n 120 | while IFS= read -r LINE; do
-              echo "::error::$LINE"
+              echo "::error file=.github/workflows/build-android.yml::$LINE"
             done
           fi
           exit "$CODE"
