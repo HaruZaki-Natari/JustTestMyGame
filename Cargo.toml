@@ -6,7 +6,7 @@ license = "MIT"
 description = "Chaos District — a top-down open-world action sandbox prototype built with Rust and macroquad."
 
 [dependencies]
-macroquad = "0.4"
+macroquad = { version = "0.4", features = ["audio"] }
 
 [profile.release]
 opt-level = 2

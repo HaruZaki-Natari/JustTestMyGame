@@ -318,7 +318,7 @@ pub fn draw_character(
     let flip = dx < 0.0;
 
     // ground shadow
-    draw_poly(x, y + 2.0 * s, 13.0 * s, 10, 0.0, Color::new(0.0, 0.0, 0.0, 0.32));
+    draw_poly(x, y + 2.0 * s, 10, 13.0 * s, 0.0, Color::new(0.0, 0.0, 0.0, 0.32));
 
     if p.dead {
         // fallen body: horizontal silhouette + head

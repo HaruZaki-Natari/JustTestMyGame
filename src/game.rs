@@ -10,7 +10,8 @@
 use crate::appearance::*;
 use crate::data::*;
 use crate::world::*;
-use macroquad::file::{delete_file, load_file, save_file, set_pc_assets_folder};
+use macroquad::file::{load_file, set_pc_assets_folder};
+use macroquad::audio::{load_sound, play_sound_once, set_sound_volume, Sound};
 use macroquad::prelude::*;
 
 // ------------------------------------------------------------------ consts
@@ -128,6 +129,8 @@ pub struct Player {
     pub reputation: [f32; 5],
     pub quest: Option<Quest>,
     pub last_damage_t: f32,
+    pub death_busted: bool,
+    pub combo: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -473,6 +476,7 @@ fn fresh_player(app: Appearance, name: String) -> Player {
         quest: None,
         last_damage_t: 99.0,
         death_busted: false,
+        combo: 0,
     };
     p.max_hp = 100.0 + soft(p.stats[STAT_END]) * 4.0;
     p.hp = p.max_hp;
@@ -3149,10 +3153,10 @@ impl Game {
                         self.player.cash -= fine;
                         self.player.wanted = 0.0;
                         self.crime_recent_t = 0.0;
-                        self.dialog_text = "Fine. This never happened. Now scram.";
+                        self.dialog_text = "Fine. This never happened. Now scram.".to_string();
                         self.rep_change(REP_POLICE, -3.0);
                     } else {
-                        self.dialog_text = "Nice try. That's bribery — and obstruction!";
+                        self.dialog_text = "Nice try. That's bribery — and obstruction!".to_string();
                         self.add_wanted(0.5);
                         self.npcs[ni].state = 3;
                         self.overlay = Overlay::None;
@@ -3165,7 +3169,7 @@ impl Game {
                         self.rep_change(REP_CIVILIAN, 3.0);
                         self.dialog_text = format!("Ha! Here, take a {}.", ITEMS[item_by_id(gift)].name);
                     } else {
-                        self.dialog_text = "Not interested, stranger.";
+                        self.dialog_text = "Not interested, stranger.".to_string();
                         self.rep_change(REP_CIVILIAN, -1.0);
                     }
                     self.gain_stat_xp(STAT_CHA, 0.2);
@@ -3181,7 +3185,7 @@ impl Game {
                         self.dialog_text = format!("Whoa, whoa! Take ${}. No trouble!", amt);
                         self.rep_change(REP_RED, -4.0);
                     } else {
-                        self.dialog_text = "Are you threatening an officer?!";
+                        self.dialog_text = "Are you threatening an officer?!".to_string();
                         self.add_wanted(0.8);
                         self.npcs[ni].state = 2;
                         self.npcs[ni].target = -1;
@@ -3195,7 +3199,7 @@ impl Game {
                         self.dialog_text = format!("P-please take ${}! Just don't hurt me!", amt);
                         self.rep_change(REP_CIVILIAN, -4.0);
                     } else {
-                        self.dialog_text = "Screw you! I'm calling the cops!";
+                        self.dialog_text = "Screw you! I'm calling the cops!".to_string();
                         self.npcs[ni].state = 6;
                         self.npcs[ni].wait_t = 2.5;
                         self.npcs[ni].state = 2;
@@ -3703,7 +3707,9 @@ impl Game {
                     self.add_event_npc(ROLE_FIREFIGHTER, 0, ex + self.rng.range(-80.0, 80.0), ey + 60.0);
                 }
                 for _ in 0..3 {
-                    self.add_event_npc(ROLE_CIVILIAN, 0, ex + self.rng.range(-200.0, 200.0), ey + self.rng.range(0.0, 160.0));
+                    let dx = self.rng.range(-200.0, 200.0);
+                    let dy = self.rng.range(0.0, 160.0);
+                    self.add_event_npc(ROLE_CIVILIAN, 0, ex + dx, ey + dy);
                 }
                 ev.timer = 60.0;
                 self.banner_show("BUILDING FIRE!");
@@ -3850,7 +3856,8 @@ impl Game {
                     ended = true;
                     end_msg = "LUNATIC STOPPED!";
                     // bonus rare drop near event center
-                    let rarity = roll_rarity(&mut self.rng, self.stat(STAT_LCK), &mut self.pity);
+                    let lck = self.stat(STAT_LCK);
+                    let rarity = roll_rarity(&mut self.rng, lck, &mut self.pity);
                     let pool: Vec<usize> = WEAPONS.iter().enumerate()
                         .filter(|(_, w)| w.rarity == rarity)
                         .map(|(i, _)| i).collect();
@@ -4309,7 +4316,7 @@ impl Game {
         // crouch from toggle (mobile) or C / Control
         self.player.crouch = self.crouch_toggle || is_key_down(KeyCode::C);
 
-        let sprint_key = is_key_down(KeyCode::Shift);
+        let sprint_key = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
         let mut speed = 188.0 + soft(self.stat(STAT_AGI)) * 2.1 + soft(self.stat(STAT_END)) * 0.7;
         if self.has_perk("runner") {
             speed *= 1.12;
@@ -4538,7 +4545,7 @@ impl Game {
             let fine = 40 + (self.player.wanted * 90.0) as i32;
             self.player.cash = (self.player.cash - fine).max(0);
             self.toast(&format!("Released after paying ${} fine", fine));
-            self.player.rep_change(REP_POLICE, -4.0);
+            self.rep_change(REP_POLICE, -4.0);
             self.player.x = 1860.0;
             self.player.y = 1240.0;
             self.time_min = 8.0 * 60.0;
@@ -4856,6 +4863,7 @@ impl Game {
             let code = match t.phase {
                 TouchPhase::Started => 0,
                 TouchPhase::Moved => 1,
+                TouchPhase::Stationary => 1,
                 TouchPhase::Ended => 2,
                 TouchPhase::Cancelled => 3,
             };
@@ -5171,7 +5179,7 @@ impl Game {
         draw_circle_lines(cx, cy, r * 0.72, 1.5, Color::new(0.62, 0.78, 0.92, 0.35));
         let mut drew = false;
         if let Some(Some(t)) = self.tex.get(tex_idx) {
-            draw_texture_ex(t, cx - r * 0.78, cy - r * 0.78, DrawTextureParams {
+            draw_texture_ex(t, cx - r * 0.78, cy - r * 0.78, WHITE, DrawTextureParams {
                 dest_size: Some(vec2(r * 1.56, r * 1.56)),
                 ..Default::default()
             });
@@ -5524,14 +5532,14 @@ impl Game {
         let cy = y;
         match tab {
             0 => {
-                draw_circle(vec2(cx, cy - s * 0.28), s * 0.16, col(a.skin));
+                draw_circle(cx, cy - s * 0.28, s * 0.16, col(a.skin));
                 let wd = [0.8, 1.0, 1.15, 1.35][opt.min(3)] * s;
                 draw_rectangle(cx - wd * 0.32, cy - s * 0.1, wd * 0.64, s * 0.42, col(0x8FB8D8));
                 draw_rectangle(cx - wd * 0.36, cy + s * 0.32, wd * 0.28, s * 0.3, col(a.legs_color));
                 draw_rectangle(cx + wd * 0.08, cy + s * 0.32, wd * 0.28, s * 0.3, col(a.legs_color));
             }
             1 => {
-                draw_circle(vec2(cx, cy), s * 0.34, col(a.skin));
+                draw_circle(cx, cy, s * 0.34, col(a.skin));
                 draw_rectangle(cx - s * 0.16, cy - s * 0.05, s * 0.09, s * 0.09, col(0x1C2129));
                 draw_rectangle(cx + s * 0.07, cy - s * 0.05, s * 0.09, s * 0.09, col(0x1C2129));
                 match opt {
@@ -5566,7 +5574,7 @@ impl Game {
                 }
             }
             3 => {
-                draw_circle(vec2(cx, cy + s * 0.05), s * 0.26, col(a.skin));
+                draw_circle(cx, cy + s * 0.05, s * 0.26, col(a.skin));
                 match opt {
                     1 => {
                         draw_rectangle(cx - s * 0.3, cy - s * 0.22, s * 0.6, s * 0.16, col(a.head_color));
@@ -5600,7 +5608,7 @@ impl Game {
             5 => {
                 draw_line(cx - s * 0.2, cy + s * 0.18, cx + s * 0.12, cy - s * 0.2, s * 0.18, col(a.skin));
                 let gc = match opt { 1 => col(0x4A3320), 2 => col(0xE8E2D2), 3 => col(0x8A94A4), _ => col(a.skin) };
-                draw_circle(vec2(cx + s * 0.14, cy - s * 0.22), s * 0.13, gc);
+                draw_circle(cx + s * 0.14, cy - s * 0.22, s * 0.13, gc);
                 if opt == 4 {
                     draw_rectangle(cx - s * 0.08, cy + s * 0.02, s * 0.12, s * 0.08, col(0xC8A84B));
                 }
@@ -5625,7 +5633,7 @@ impl Game {
                         draw_rectangle(cx - s * 0.2, cy - s * 0.05, s * 0.16, s * 0.16, col(0x39434F));
                         draw_rectangle(cx + s * 0.04, cy - s * 0.05, s * 0.16, s * 0.16, col(0x39434F));
                     }
-                    _ => draw_circle(vec2(cx, cy), s * 0.1, col(0x8FB8D8)),
+                    _ => draw_circle(cx, cy, s * 0.1, col(0x8FB8D8)),
                 }
             }
         }
@@ -6235,7 +6243,7 @@ impl Game {
             if ev.kind == 5 && ev.stage == 0 {
                 // parachute canopy over the crate
                 let bob = (self.run_time * 1.2).sin() * 4.0;
-                draw_poly(sx, sy - 70.0 * zoom + bob, 26.0 * zoom, 12, 0.0, col(0xE86A3A));
+                draw_poly(sx, sy - 70.0 * zoom + bob, 12, 26.0 * zoom, 0.0, col(0xE86A3A));
                 draw_line(sx - 20.0 * zoom, sy - 64.0 * zoom + bob, sx - 4.0 * zoom, sy - 8.0 * zoom, 1.5, col(0xE8ECF0));
                 draw_line(sx + 20.0 * zoom, sy - 64.0 * zoom + bob, sx + 4.0 * zoom, sy - 8.0 * zoom, 1.5, col(0xE8ECF0));
             }
@@ -6275,7 +6283,7 @@ impl Game {
                 }
                 2 => {
                     let sh_y = sy + (30.0 - p.z) * 0.4 * zoom;
-                    draw_poly(sx, sh_y, 5.0 * zoom, 8, 0.0, Color::new(0.0, 0.0, 0.0, 0.3));
+                    draw_poly(sx, sh_y, 8, 5.0 * zoom, 0.0, Color::new(0.0, 0.0, 0.0, 0.3));
                     let dc = WEAPONS[p.weapon].color;
                     draw_circle(sx, sy - p.z * 0.35 * zoom, 4.5 * zoom, col(dc));
                 }
@@ -6310,7 +6318,7 @@ impl Game {
         // fire zone scorch bases
         for f in &self.fires.clone() {
             let (sx, sy) = self.to_screen(f.x, f.y);
-            draw_poly(sx, sy, f.r * zoom * 0.8, 10, 0.0, Color::new(0.05, 0.03, 0.03, 0.45));
+            draw_poly(sx, sy, 10, f.r * zoom * 0.8, 0.0, Color::new(0.05, 0.03, 0.03, 0.45));
         }
         // damage numbers
         for (dx, dy, text, _, color) in &self.dmg_numbers.clone() {
@@ -6423,7 +6431,7 @@ impl Game {
     fn draw_station(&self, st: &Station, zoom: f32) {
         let (sx, sy) = self.to_screen(st.x, st.y);
         let u = zoom;
-        draw_poly(sx, sy + 4.0 * u, 16.0 * u, 10, 0.0, Color::new(0.0, 0.0, 0.0, 0.3));
+        draw_poly(sx, sy + 4.0 * u, 10, 16.0 * u, 0.0, Color::new(0.0, 0.0, 0.0, 0.3));
         match st.kind {
             0 => {
                 // punch bag on frame
@@ -6449,7 +6457,7 @@ impl Game {
                 draw_rectangle(sx - 20.0 * u, sy - 34.0 * u, 40.0 * u, 34.0 * u, col(0x6E5136));
                 let book_cols = [0xB03A2C, 0x3C6EA8, 0x6FA84F, 0xE8C84A];
                 for r in 0..2 {
-                    draw_line(sx - 18.0 * u, sy - (20.0 - r * 16.0) * u, sx + 18.0 * u, sy - (20.0 - r * 16.0) * u, 2.0 * u, col(0x4A3826));
+                    draw_line(sx - 18.0 * u, sy - (20.0 - r as f32 * 16.0) * u, sx + 18.0 * u, sy - (20.0 - r * 16.0) * u, 2.0 * u, col(0x4A3826));
                     for b in 0..5 {
                         draw_rectangle(sx - 16.0 * u + b as f32 * 8.0 * u, sy - (30.0 - r as f32 * 16.0) * u, 5.0 * u, 11.0 * u, col(book_cols[(b + r) % 4]));
                     }
@@ -6550,7 +6558,7 @@ impl Game {
                 draw_rectangle(cx - 4.0 * u, y1 - wall_h - 30.0 * u, 8.0 * u, 22.0 * u, col(0xE86A6A));
                 draw_rectangle(cx - 11.0 * u, y1 - wall_h - 23.0 * u, 22.0 * u, 8.0 * u, col(0xE86A6A));
             } else if b.name.contains("POLICE") {
-                draw_poly(x0 + bw * 0.5, y1 - wall_h - 18.0 * u, 9.0 * u, 5, 0.0, col(0xF2B544));
+                draw_poly(x0 + bw * 0.5, y1 - wall_h - 18.0 * u, 5, 9.0 * u, 0.0, col(0xF2B544));
             }
             txt_c(&b.name, x0 + bw * 0.5, y1 - wall_h - 34.0 * u, fs, col(0xFFE8A0));
         }
@@ -6583,7 +6591,7 @@ impl Game {
         let p = &self.world.props[idx];
         let (sx, sy) = self.to_screen(p.x, p.y);
         let u = zoom;
-        draw_poly(sx, sy + 3.0 * u, p.radius() * 0.85 * u, 10, 0.0, Color::new(0.0, 0.0, 0.0, 0.28));
+        draw_poly(sx, sy + 3.0 * u, 10, p.radius() * 0.85 * u, 0.0, Color::new(0.0, 0.0, 0.0, 0.28));
         if p.broken {
             // debris stub
             draw_rectangle(sx - 8.0 * u, sy - 3.0 * u, 16.0 * u, 5.0 * u, col(0x6E665C));
@@ -6870,7 +6878,7 @@ impl Game {
                 draw_triangle(vec2(sx, marker_y + 6.0 * u), vec2(sx - 5.0 * u, marker_y - 3.0 * u), vec2(sx + 5.0 * u, marker_y - 3.0 * u), c);
             }
             ROLE_POLICE => {
-                draw_poly(sx, marker_y, 5.5 * u, 5, 0.0, col(0xF2B544));
+                draw_poly(sx, marker_y, 5, 5.5 * u, 0.0, col(0xF2B544));
             }
             ROLE_LUNATIC => {
                 draw_circle(sx, marker_y, 8.0 * u, col(0xF2F4F6));
@@ -6901,7 +6909,7 @@ impl Game {
         let (sx, sy) = self.to_screen(p0.x, p0.y);
         let u = zoom;
         // selection ring
-        draw_poly(sx, sy + 2.0 * u, 15.0 * u, 12, 0.0, Color::new(0.45, 0.85, 1.0, 0.5));
+        draw_poly(sx, sy + 2.0 * u, 12, 15.0 * u, 0.0, Color::new(0.45, 0.85, 1.0, 0.5));
         let w = &p0.weapons[p0.equipped.min(p0.weapons.len() - 1)];
         let wdef = &WEAPONS[w.def];
         let dp = DrawParams {
@@ -6939,7 +6947,7 @@ impl Game {
         let (sx, sy) = self.to_screen(l.x, l.y);
         let u = zoom;
         let bob = (l.bob * 3.0).sin() * 2.0 * u;
-        draw_poly(sx, sy, 10.0 * u, 10, 0.0, Color::new(0.0, 0.0, 0.0, 0.3));
+        draw_poly(sx, sy, 10, 10.0 * u, 0.0, Color::new(0.0, 0.0, 0.0, 0.3));
         match &l.kind {
             LootKind::Cash(_) => {
                 draw_rectangle(sx - 9.0 * u, sy - 12.0 * u + bob, 18.0 * u, 10.0 * u, col(0x6FA84F));
@@ -6968,7 +6976,7 @@ impl Game {
             LootKind::Weapon(def) => {
                 let wd = &WEAPONS[*def];
                 let glow = 10.0 * u * (1.0 + (l.bob * 4.0).sin() * 0.15);
-                draw_poly(sx, sy - 8.0 * u + bob, glow, 6, l.bob, col_a(wd.rarity.color(), 0.35));
+                draw_poly(sx, sy - 8.0 * u + bob, 6, glow, l.bob, col_a(wd.rarity.color(), 0.35));
                 if matches!(wd.kind, WeaponKind::Firearm | WeaponKind::Chaos) {
                     draw_line(sx - 9.0 * u, sy - 6.0 * u + bob, sx + 10.0 * u, sy - 12.0 * u + bob, 4.0 * u, col(wd.color));
                 } else {
@@ -7323,7 +7331,7 @@ impl Game {
             None => ("THROW".to_string(), "—".to_string(), 0x8A94A4, false),
         });
         slots.push(("HEAL".to_string(), format!("{}", heal_count), 0xF27A8A, false));
-        slots.push(ammo_label(WEAPONS[eq_def].ammo), format!("{}", ammo_count), 0xE8C84A, false);
+        slots.push((ammo_label(WEAPONS[eq_def].ammo).to_string(), format!("{}", ammo_count), 0xE8C84A, false));
         slots.push(("BAG".to_string(), String::new(), 0x8FB8D8, false));
         let mut tapped: Option<usize> = None;
         for (i, (label, sub, c, active)) in slots.iter().enumerate() {
@@ -7527,7 +7535,7 @@ impl Game {
         let tex = if left { TX_STICK_BASE } else { TX_AIM_BASE };
         let mut drew = false;
         if let Some(Some(t)) = self.tex.get(tex) {
-            draw_texture_ex(t, ox - base_r, oy - base_r, DrawTextureParams {
+            draw_texture_ex(t, ox - base_r, oy - base_r, WHITE, DrawTextureParams {
                 dest_size: Some(vec2(base_r * 2.0, base_r * 2.0)),
                 ..Default::default()
             });
@@ -7541,7 +7549,7 @@ impl Game {
         let kr = 26.0 * s;
         let mut drew_k = false;
         if let Some(Some(t)) = self.tex.get(TX_STICK_KNOB) {
-            draw_texture_ex(t, ox + kx - kr, oy + ky - kr, DrawTextureParams {
+            draw_texture_ex(t, ox + kx - kr, oy + ky - kr, WHITE, DrawTextureParams {
                 dest_size: Some(vec2(kr * 2.0, kr * 2.0)),
                 ..Default::default()
             });
@@ -7614,7 +7622,7 @@ impl Game {
             }
         }
         for (id, qty) in mats {
-            if *qty > 0 && self.item_count(id) < *qty {
+            if qty > 0 && self.item_count(id) < qty {
                 self.toast(&format!("Need {}x {}", qty, ITEMS[item_by_id(id)].name));
                 return;
             }
@@ -7624,8 +7632,8 @@ impl Game {
             return;
         }
         for (id, qty) in mats {
-            if *qty > 0 {
-                self.remove_item(id, *qty);
+            if qty > 0 {
+                self.remove_item(id, qty);
             }
         }
         if let Some(pos) = special_weapon_pos {
@@ -8344,12 +8352,12 @@ pub async fn run() {
             break;
         }
         if let Some((slot, data)) = g.pending_save.take() {
-            let _ = save_file(&save_filename(slot), data.as_bytes()).await;
+            let _ = std::fs::write(&save_filename(slot), data.as_bytes());
         }
         if !g.pending_deletes.is_empty() {
             let files: Vec<String> = g.pending_deletes.drain(..).collect();
             for f in files {
-                let _ = delete_file(&f).await;
+                let _ = std::fs::remove_file(&f);
             }
         }
         next_frame().await;

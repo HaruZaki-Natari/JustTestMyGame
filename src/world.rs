@@ -326,7 +326,8 @@ impl World {
                                 let w = lot - inset * 2.0 - rng.range(0.0, 26.0);
                                 let h = lot - inset * 2.0 - rng.range(0.0, 26.0);
                                 let (kind, shop) = pick_building_kind(&mut rng, d);
-                                world.push_building(&mut rng, lx + inset + rng.range(0.0, 8.0), ly + inset, w.max(70.0), h.max(64.0), kind, shop, d);
+                                let bx_off = rng.range(0.0, 8.0);
+                                world.push_building(&mut rng, lx + inset + bx_off, ly + inset, w.max(70.0), h.max(64.0), kind, shop, d);
                             }
                         }
                     }

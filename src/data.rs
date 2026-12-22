@@ -437,11 +437,9 @@ pub fn trash_loot(rng: &mut Rng, luck: f32, pity: &mut f32, scavenger: bool) -> 
     }
     if r < 0.78 || scavenger && r < 0.86 {
         let rarity = roll_rarity(rng, luck, pity);
-        let allow = if rarity == Rarity::Junk || rarity == Rarity::Common {
-            &[WeaponKind::Melee, WeaponKind::Improvised]
-        } else {
-            &[WeaponKind::Melee, WeaponKind::Improvised, WeaponKind::Firearm]
-        };
+        let allow_melee: &[WeaponKind] = &[WeaponKind::Melee, WeaponKind::Improvised];
+        let allow_all: &[WeaponKind] = &[WeaponKind::Melee, WeaponKind::Improvised, WeaponKind::Firearm];
+        let allow = if rarity == Rarity::Junk || rarity == Rarity::Common { allow_melee } else { allow_all };
         if let Some(w) = weapon_of_rarity(rng, rarity, allow) {
             return LootKind::Weapon(w);
         }
