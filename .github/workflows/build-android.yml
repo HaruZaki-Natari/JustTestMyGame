@@ -120,6 +120,20 @@ jobs:
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "platform-tools" "ndk;25.2.9519653" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
+      - name: Link legacy NDK tool names for cargo-quad-apk
+        run: |
+          set -eo pipefail
+          BIN="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          ls "$BIN" | head -n 40
+          for t in ar ranlib strip nm objcopy addr2line; do
+            if [ -e "$BIN/llvm-$t" ]; then ln -sf "llvm-$t" "$BIN/aarch64-linux-android-$t"; fi
+          done
+          if [ -e "$BIN/aarch64-linux-android26-clang" ]; then
+            ln -sf "aarch64-linux-android26-clang" "$BIN/aarch64-linux-android-clang"
+            ln -sf "aarch64-linux-android26-clang++" "$BIN/aarch64-linux-android-clang++"
+          fi
+          ls -la "$BIN" | grep -E "aarch64-linux-android-(ar|ranlib|clang)" || true
+
       - name: Install Rust (Android targets)
         uses: dtolnay/rust-toolchain@stable
         with:
