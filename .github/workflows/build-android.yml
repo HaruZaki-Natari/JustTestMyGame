@@ -126,7 +126,7 @@ jobs:
           exec > >(tee -a "$RUNNER_TEMP/android.log") 2>&1
           BIN="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
           ls "$BIN" | head -n 40
-          for t in ar ranlib strip nm objcopy addr2line; do
+          for t in ar ranlib strip nm objcopy addr2line readelf objdump size; do
             if [ -e "$BIN/llvm-$t" ]; then ln -sf "llvm-$t" "$BIN/aarch64-linux-android-$t"; fi
           done
           if [ -e "$BIN/aarch64-linux-android26-clang" ]; then
@@ -150,7 +150,11 @@ jobs:
           echo "--- libunwind locations ---"
           find "$ANDROID_HOME/ndk/25.2.9519653" -name 'libunwind*' 2>/dev/null | head -20
           TRIPLE_LIB="$BIN/../sysroot/usr/lib/aarch64-linux-android"
-          if [ ! -e "$TRIPLE_LIB/libunwind.a" ]; then
+          REAL_UNWIND="$(find "$BIN/.." -path '*lib/linux/aarch64/libunwind.a' 2>/dev/null | head -n 1)"
+          if [ -n "$REAL_UNWIND" ] && [ -e "$REAL_UNWIND" ]; then
+            cp "$REAL_UNWIND" "$TRIPLE_LIB/libunwind.a"
+            echo "copied real libunwind.a from $REAL_UNWIND"
+          elif [ ! -e "$TRIPLE_LIB/libunwind.a" ]; then
             "$BIN/llvm-ar" rcs "$TRIPLE_LIB/libunwind.a" || ar rcs "$TRIPLE_LIB/libunwind.a" || true
             echo "created stub libunwind.a in sysroot triple lib dir"
           fi
