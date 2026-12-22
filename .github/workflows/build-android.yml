@@ -3,138 +3,112 @@ name: Build Chaos District Android APK
 on:
   push:
     branches:
-      - arena/85ca0633-justtestmygame
+      - main
+      - arena/22d731b2-justtestmygame
+    tags:
+      - "v*"
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release v0.1.0 with the APK"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
-  android-debug:
-    runs-on: ubuntu-24.04
-    container:
-      image: barichello/godot-ci:4.3@sha256:8d3a9fc683fcaa5b7d8b1c90fa94318402ebb00edeb5f6e2df4bac46665b98ff
+  test:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install matching Android build tools
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Import Godot project
-        env:
-          HOME: /root
-        run: godot --headless --verbose --path . --editor --quit
+      - name: Run unit tests
+        run: cargo test
 
-      - name: Check GDScript syntax
-        env:
-          HOME: /root
+  android:
+    name: Build signed APK (arm64)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform, build-tools and NDK
         run: |
-          set +e
-          set -u
-          STATUS=0
-          for SCRIPT in $(find scripts tests -name '*.gd' | sort); do
-            LOG_FILE=/tmp/godot-check.log
-            godot --headless --path . --check-only --script "res://$SCRIPT" > "$LOG_FILE" 2>&1
-            CODE=$?
-            if [ "$CODE" -ne 0 ] || grep -q 'Parse Error' "$LOG_FILE"; then
-              echo "::error::$SCRIPT failed Godot check (exit $CODE)"
-              while IFS= read -r line; do
-                echo "::error::$line"
-              done < "$LOG_FILE"
-              STATUS=1
-            fi
-          done
-          exit "$STATUS"
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
 
-      - name: Headless gameplay smoke test
-        env:
-          HOME: /root
-        run: |
-          set +e
-          set -u
-          LOG_FILE=/tmp/chaos-smoke.log
-          timeout 45s godot --headless --path . --quit-after 600 res://tests/SmokeTest.tscn > "$LOG_FILE" 2>&1
-          STATUS=$?
-          cat "$LOG_FILE"
-          if [ "$STATUS" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:' "$LOG_FILE"; then
-            grep -E 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:|ERROR:' "$LOG_FILE" | while IFS= read -r line; do
-              echo "::error::$line"
-            done
-            echo "::error::Headless gameplay smoke test failed with exit code $STATUS"
-            exit 1
-          fi
-          if ! grep -q 'SMOKE_TEST_OK:' "$LOG_FILE"; then
-            echo "::error::Smoke test did not report SMOKE_TEST_OK"
-            exit 1
-          fi
+      - name: Install Rust (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
 
-      - name: Export signed debug APK
-        env:
-          HOME: /root
-        run: |
-          set +e
-          set -u
-          mkdir -p build/android
-          EXPORT_DIR="$(readlink -f build/android)"
-          LOG_FILE="/tmp/chaos-export.log"
-          godot --headless --verbose --path . --export-debug "Android" "$EXPORT_DIR/ChaosDistrict-v0.1-debug.apk" > "$LOG_FILE" 2>&1
-          STATUS=$?
-          tail -100 "$LOG_FILE"
-          if [ "$STATUS" -ne 0 ]; then
-            echo "::error::Godot export failed with exit code $STATUS"
-            COMPRESSED_LOG=$(gzip -c "$LOG_FILE" | base64 -w 0)
-            echo "::error title=Godot export log gzip base64::$COMPRESSED_LOG"
-          fi
-          exit "$STATUS"
+      - name: Install cargo-quad-apk
+        run: cargo install cargo-quad-apk
 
-      - name: Verify APK signature
+      - name: Build release APK
         env:
-          HOME: /root
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264
+        run: cargo quad-apk build --release
+
+      - name: Collect and verify APK
         run: |
-          set +e
-          set -u
-          APK_FILE=build/android/ChaosDistrict-v0.1-debug.apk
-          APK_SIGNER_DIR="${ANDROID_HOME:-/usr/lib/android-sdk}/build-tools"
-          APKSIGNER="$(command -v apksigner 2>/dev/null)"
-          if [ -z "$APKSIGNER" ]; then
-            APKSIGNER="$(find "$APK_SIGNER_DIR" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          echo "APK_FILE=$APK_FILE"
-          if [ ! -s "$APK_FILE" ]; then
-            echo "::error::APK file is missing or empty"
-            exit 1
-          fi
-          stat -c 'APK_SIZE=%s' "$APK_FILE"
-          echo "APKSIGNER=$APKSIGNER"
-          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
-            echo "::error::Android apksigner was not found under $APK_SIGNER_DIR"
-            exit 1
-          fi
-          LOG_FILE=/tmp/chaos-apksigner-verify.log
-          "$APKSIGNER" verify --verbose --print-certs "$APK_FILE" > "$LOG_FILE" 2>&1
-          STATUS=$?
-          cat "$LOG_FILE"
-          if [ "$STATUS" -ne 0 ]; then
-            while IFS= read -r line; do
-              echo "::error::$line"
-            done < "$LOG_FILE"
-            echo "::error::apksigner verify exited with code $STATUS"
-            exit 1
-          fi
-          if ! grep -q 'Number of signers: 1' "$LOG_FILE"; then
-            echo "::error::APK does not contain exactly one verified signer"
-            exit 1
-          fi
-          if ! sha256sum "$APK_FILE"; then
-            echo "::error::Could not calculate APK SHA-256"
-            exit 1
-          fi
-          echo "APK_SIGNATURE_VERIFIED"
+          set -eu
+          mkdir -p dist
+          APK_SRC="$(find target/android-artifacts -name '*.apk' -type f | sort | tail -n 1)"
+          echo "Found APK: $APK_SRC"
+          cp "$APK_SRC" dist/ChaosDistrict-v0.1.0.apk
+          ls -lh dist/ChaosDistrict-v0.1.0.apk
+          unzip -l dist/ChaosDistrict-v0.1.0.apk | grep -E '\.so|classes\.dex|AndroidManifest' || true
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose --print-certs dist/ChaosDistrict-v0.1.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ChaosDistrict-v0.1-Android-debug
-          path: build/android/ChaosDistrict-v0.1-debug.apk
+          name: ChaosDistrict-v0.1.0-Android-arm64
+          path: dist/ChaosDistrict-v0.1.0.apk
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: android
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ChaosDistrict-v0.1.0-Android-arm64
+          path: dist
+
+      - name: Publish release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1.0' }}
+          name: Chaos District v0.1.0
+          draft: false
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          files: dist/ChaosDistrict-v0.1.0.apk
