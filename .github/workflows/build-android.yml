@@ -68,7 +68,7 @@ jobs:
             echo "Commit: ${{ github.sha }}"
             echo ""
             echo '```'
-            grep -E "^error(\[|:)|^ +-->" "$RUNNER_TEMP/cargo-test.clean.log" | head -n 300
+            grep -A 6 -E "^error(\[|:)" "$RUNNER_TEMP/cargo-test.clean.log" | head -n 500
             echo '```'
             echo ""
             echo "Tail:"

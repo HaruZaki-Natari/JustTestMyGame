@@ -414,7 +414,7 @@ pub fn draw_character(
     let draw_arm = |pt: &Painter, sx: f32, angle: f32, with_weapon: bool, far: bool| {
         let ex = sx + angle.cos() * arm_len * 0.72;
         let ey = shoulder_y + 4.0 * s + angle.sin() * arm_len * 0.72 + (if far { 1.5 * s } else { 0.0 });
-        pt.line(sx, shoulder_y, ex, ey, (4.6 * s * body_w), arm_c);
+        pt.line(sx, shoulder_y, ex, ey, (4.6f32 * s as f32 * body_w as f32), arm_c);
         pt.line(ex, ey, ex + angle.cos() * 3.5 * s, ey + angle.sin() * 3.5 * s, 4.0 * s, hand_c);
         if with_weapon && p.has_weapon {
             let hx = ex + angle.cos() * 3.5 * s;

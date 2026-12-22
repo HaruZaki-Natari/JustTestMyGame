@@ -1331,7 +1331,8 @@ impl Game {
             self.npcs[idx].corpse_t = 22.0;
             self.burst_particles(x, y - 14.0, 22, 0xB03A2C, 170.0, 0.8);
             // death drop
-            let drop = npc_drop(&mut self.rng, role, self.stat(STAT_LCK), &mut self.pity);
+            let lck = self.stat(STAT_LCK);
+            let drop = npc_drop(&mut self.rng, role, lck, &mut self.pity);
             if let Some(d) = drop {
                 self.loot.push(LootDrop { x, y, kind: d, bob: 0.0, life: 120.0 });
             }
@@ -1535,7 +1536,7 @@ impl Game {
         }
         let wi = self.player.equipped.min(self.player.weapons.len() - 1);
         let w = self.player.weapons[wi].clone();
-        let def = WEAPONS[w.def];
+        let def = &WEAPONS[w.def];
         let px = self.player.x;
         let py = self.player.y;
         self.player.aim = aim;
@@ -1728,7 +1729,7 @@ impl Game {
             let n = &self.npcs[idx];
             (n.x, n.y, n.weapon, n.role, n.faction, n.aim)
         };
-        let def = WEAPONS[weapon];
+        let def = &WEAPONS[weapon];
         self.npcs[idx].attack_t_reset(def.cooldown);
         match def.kind {
             WeaponKind::Melee | WeaponKind::Improvised => {
@@ -1953,9 +1954,14 @@ impl Game {
             }
         }
         // tracers for bullets
-        for pr in &self.projectiles {
-            if pr.kind == 0 && self.rng.chance(0.6) {
-                self.spawn_tracer(pr.x - pr.vx * 0.02, pr.y - pr.vy * 0.02, (pr.vy).atan2(pr.vx), (pr.vx * pr.vx + pr.vy * pr.vy).sqrt(), 0xF2E2A0);
+        let plen = self.projectiles.len();
+        for i in 0..plen {
+            let (kind, x, y, vx, vy) = {
+                let pr = &self.projectiles[i];
+                (pr.kind, pr.x, pr.y, pr.vx, pr.vy)
+            };
+            if kind == 0 && self.rng.chance(0.6) {
+                self.spawn_tracer(x - vx * 0.02, y - vy * 0.02, vy.atan2(vx), (vx * vx + vy * vy).sqrt(), 0xF2E2A0);
             }
         }
     }
@@ -2222,7 +2228,7 @@ impl Game {
                         self.npc_wander_target(idx);
                     } else {
                         let weapon = self.npcs[idx].weapon;
-                        let wdef = WEAPONS[weapon];
+                        let wdef = &WEAPONS[weapon];
                         let aim_a = angle_to(nx, ny, tx2, ty2);
                         self.npcs[idx].aim = aim_a;
                         self.npcs[idx].angle = aim_a;
@@ -2261,7 +2267,7 @@ impl Game {
                     } else {
                         self.npcs[idx].wait_t = 0.0;
                         let weapon = self.npcs[idx].weapon;
-                        let wdef = WEAPONS[weapon];
+                        let wdef = &WEAPONS[weapon];
                         if self.player.wanted >= 3.0 && dist_player < wdef.range * 0.85 && self.npcs[idx].attack_cd <= 0.0 {
                             self.npc_attack(idx);
                         }
@@ -2513,30 +2519,39 @@ impl Game {
                 nvy *= 0.5;
             }
         }
-        let veh = &mut self.vehicles[vi];
-        veh.x = nx;
-        veh.y = ny;
-        veh.angle = new_angle;
-        veh.vx = nvx;
-        veh.vy = nvy;
-        veh.throttle = throttle;
-        veh.steering = steer;
-        // smoke/fire when damaged
-        veh.smoke_t -= dt;
-        let smoke_color = if veh.hp < veh.max_hp * 0.18 { 0xE86A3A } else { 0x5A5E64 };
-        if veh.hp < veh.max_hp * 0.4 && veh.smoke_t <= 0.0 {
-            veh.smoke_t = 0.12;
-            let (sx, sy, ang2) = (veh.x + veh.angle.cos() * len * 0.3, veh.y - 10.0 + veh.angle.sin() * len * 0.3, veh.angle);
-            let _ = ang2;
-            self.burst_particles(sx, sy, 1, smoke_color, 24.0, 0.8);
+        let driver_id;
+        let (dvx, dvy, dang);
+        let mut smoke_at: Option<(f32, f32, u32)> = None;
+        {
+            let veh = &mut self.vehicles[vi];
+            veh.x = nx;
+            veh.y = ny;
+            veh.angle = new_angle;
+            veh.vx = nvx;
+            veh.vy = nvy;
+            veh.throttle = throttle;
+            veh.steering = steer;
+            // smoke/fire when damaged
+            veh.smoke_t -= dt;
+            driver_id = veh.driver_npc;
+            dvx = veh.x;
+            dvy = veh.y;
+            dang = veh.angle;
+            if veh.hp < veh.max_hp * 0.4 && veh.smoke_t <= 0.0 {
+                veh.smoke_t = 0.12;
+                let sc = if veh.hp < veh.max_hp * 0.18 { 0xE86A3A } else { 0x5A5E64 };
+                smoke_at = Some((veh.x + veh.angle.cos() * len * 0.3, veh.y - 10.0 + veh.angle.sin() * len * 0.3, sc));
+            }
+        }
+        if let Some((sx, sy, sc)) = smoke_at {
+            self.burst_particles(sx, sy, 1, sc, 24.0, 0.8);
         }
         // sync driver npc position
-        let driver_id = veh.driver_npc;
         if driver_id >= 0 {
             if let Some(ni) = self.npc_index_by_id(driver_id as u32) {
-                self.npcs[ni].x = veh.x;
-                self.npcs[ni].y = veh.y;
-                self.npcs[ni].angle = veh.angle;
+                self.npcs[ni].x = dvx;
+                self.npcs[ni].y = dvy;
+                self.npcs[ni].angle = dang;
             }
         }
     }
@@ -2918,6 +2933,11 @@ impl Game {
                 self.player.action_arg = i;
             }
             Context::Airdrop => self.do_airdrop_loot(),
+            Context::LibraryShelf(i) => {
+                self.player.action_kind = 3;
+                self.player.action_t = 2.2;
+                self.player.action_arg = i;
+            }
             Context::VanSafe => self.do_van_safe(),
         }
     }
@@ -2973,7 +2993,8 @@ impl Game {
             + if lockpick { 0.15 } else { 0.0 };
         self.world.buildings[bi].rob_cooldown = 120.0;
         if roll > 0.42 {
-            let drop = house_loot(&mut self.rng, self.stat(STAT_LCK), &mut self.pity);
+            let lck = self.stat(STAT_LCK);
+            let drop = house_loot(&mut self.rng, lck, &mut self.pity);
             let (x, y) = (self.player.x, self.player.y);
             self.apply_loot(&drop, x, y);
             self.rep_change(REP_CIVILIAN, -2.0);
@@ -3054,7 +3075,9 @@ impl Game {
                 // trash rummage finished
                 if arg < self.world.props.len() && !self.world.props[arg].broken {
                     self.world.props[arg].cooldown = if self.has_perk("scavenger") { 25.0 } else { 45.0 };
-                    let drop = trash_loot(&mut self.rng, self.stat(STAT_LCK), &mut self.pity, self.has_perk("scavenger"));
+                    let lck = self.stat(STAT_LCK);
+                    let scav = self.has_perk("scavenger");
+                    let drop = trash_loot(&mut self.rng, lck, &mut self.pity, scav);
                     let (x, y) = (self.world.props[arg].x, self.world.props[arg].y);
                     match &drop {
                         LootKind::Nothing => self.toast("Only trash here."),
@@ -3647,7 +3670,9 @@ impl Game {
                     });
                 }
                 for _ in 0..3 {
-                    let id = self.add_event_npc(ROLE_CIVILIAN, 0, ex + self.rng.range(-220.0, 220.0), ey + self.rng.range(-160.0, 160.0));
+                    let o1 = self.rng.range(-220.0, 220.0);
+                    let o2 = self.rng.range(-160.0, 160.0);
+                    let id = self.add_event_npc(ROLE_CIVILIAN, 0, ex + o1, ey + o2);
                     if let Some(ni) = self.npc_index_by_id(id) {
                         self.npcs[ni].tx = ex + self.rng.range(-90.0, 90.0);
                         self.npcs[ni].ty = ey + self.rng.range(-60.0, 60.0);
@@ -3704,7 +3729,8 @@ impl Game {
                     }
                 }
                 for _ in 0..2 {
-                    self.add_event_npc(ROLE_FIREFIGHTER, 0, ex + self.rng.range(-80.0, 80.0), ey + 60.0);
+                    let o1 = self.rng.range(-80.0, 80.0);
+                    self.add_event_npc(ROLE_FIREFIGHTER, 0, ex + o1, ey + 60.0);
                 }
                 for _ in 0..3 {
                     let dx = self.rng.range(-200.0, 200.0);
@@ -5932,7 +5958,6 @@ impl Game {
                 if i == 0 { self.settings.music = (self.settings.music + 0.1).clamp(0.0, 1.0); }
                 else { self.settings.sfx = (self.settings.sfx + 0.1).clamp(0.0, 1.0); }
             }
-            let _ = &mut rows;
         }
         let ty = row_y + 2.0 * rh;
         if self.btn(px + 24.0, ty, pw * 0.44, rh - 8.0, &format!("SCREEN SHAKE: {}", if self.settings.shake { "ON" } else { "OFF" }), self.settings.shake, false) {
@@ -6457,7 +6482,7 @@ impl Game {
                 draw_rectangle(sx - 20.0 * u, sy - 34.0 * u, 40.0 * u, 34.0 * u, col(0x6E5136));
                 let book_cols = [0xB03A2C, 0x3C6EA8, 0x6FA84F, 0xE8C84A];
                 for r in 0..2 {
-                    draw_line(sx - 18.0 * u, sy - (20.0 - r as f32 * 16.0) * u, sx + 18.0 * u, sy - (20.0 - r * 16.0) * u, 2.0 * u, col(0x4A3826));
+                    draw_line(sx - 18.0 * u, sy - (20.0 - r as f32 * 16.0) * u, sx + 18.0 * u, sy - (20.0 - r as f32 * 16.0) * u, 2.0 * u, col(0x4A3826));
                     for b in 0..5 {
                         draw_rectangle(sx - 16.0 * u + b as f32 * 8.0 * u, sy - (30.0 - r as f32 * 16.0) * u, 5.0 * u, 11.0 * u, col(book_cols[(b + r) % 4]));
                     }
