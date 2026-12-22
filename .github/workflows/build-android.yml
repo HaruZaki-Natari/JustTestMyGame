@@ -191,9 +191,13 @@ jobs:
           set -euo pipefail
           {
             mkdir -p dist
-            APK_SRC="$(find target/android-artifacts -name '*.apk' -type f 2>/dev/null | sort | tail -n 1)"
+            find target -name '*.apk' -type f 2>/dev/null || true
+            APK_SRC="$(find target/android-artifacts/release/apk -name '*.apk' -type f 2>/dev/null | sort | tail -n 1)"
             if [ -z "$APK_SRC" ]; then
-              APK_SRC="$(find target -name '*.apk' -type f 2>/dev/null | sort | tail -n 1)"
+              APK_SRC="$(find target/android-artifacts -name '*.apk' -type f ! -name '*unaligned*' 2>/dev/null | sort | tail -n 1)"
+            fi
+            if [ -z "$APK_SRC" ]; then
+              APK_SRC="$(find target -name '*.apk' -type f ! -name '*unaligned*' 2>/dev/null | sort | tail -n 1)"
             fi
             echo "Found APK: $APK_SRC"
             test -n "$APK_SRC"
