@@ -132,8 +132,23 @@ jobs:
             ln -sf "aarch64-linux-android26-clang" "$BIN/aarch64-linux-android-clang"
             ln -sf "aarch64-linux-android26-clang++" "$BIN/aarch64-linux-android-clang++"
           fi
-          if [ -e "$BIN/ld.lld" ]; then ln -sf "ld.lld" "$BIN/aarch64-linux-android-ld"; fi
+          if [ -e "$BIN/ld.lld" ]; then
+            cat > "$BIN/aarch64-linux-android-ld" <<'WRAPPER'
+#!/bin/bash
+BIN="$(cd "$(dirname "$0")" && pwd)"
+SYSROOT="$BIN/../sysroot"
+exec -a "$0" "$BIN/ld.lld" \
+  -L"$SYSROOT/usr/lib/aarch64-linux-android/26" \
+  -L"$SYSROOT/usr/lib/aarch64-linux-android" \
+  -L"$SYSROOT/usr/lib" \
+  "$@"
+WRAPPER
+            chmod +x "$BIN/aarch64-linux-android-ld"
+          fi
           ls -la "$BIN" | grep -E "aarch64-linux-android-(ar|ranlib|clang|ld)" || true
+          echo "--- libunwind locations ---"
+          ls "$BIN/../sysroot/usr/lib/aarch64-linux-android/" 2>/dev/null | grep -i unwind || true
+          ls "$BIN/../sysroot/usr/lib/aarch64-linux-android/26/" 2>/dev/null | grep -i unwind || true
 
       - name: Install Rust (Android targets)
         uses: dtolnay/rust-toolchain@stable
