@@ -132,7 +132,8 @@ jobs:
             ln -sf "aarch64-linux-android26-clang" "$BIN/aarch64-linux-android-clang"
             ln -sf "aarch64-linux-android26-clang++" "$BIN/aarch64-linux-android-clang++"
           fi
-          ls -la "$BIN" | grep -E "aarch64-linux-android-(ar|ranlib|clang)" || true
+          if [ -e "$BIN/ld.lld" ]; then ln -sf "ld.lld" "$BIN/aarch64-linux-android-ld"; fi
+          ls -la "$BIN" | grep -E "aarch64-linux-android-(ar|ranlib|clang|ld)" || true
 
       - name: Install Rust (Android targets)
         uses: dtolnay/rust-toolchain@stable
