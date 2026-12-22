@@ -1,0 +1,36 @@
+[package]
+name = "chaos-district"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Chaos District — a top-down open-world action sandbox prototype built with Rust and macroquad."
+
+[dependencies]
+macroquad = { version = "0.4", features = ["audio"] }
+
+[profile.release]
+opt-level = 2
+lto = false
+codegen-units = 16
+debug = false
+strip = true
+
+# Android packaging metadata for cargo-quad-apk.
+# `cargo quad-apk build --release` produces the installable APK.
+[package.metadata.android]
+android_version = 34
+target_sdk_version = 34
+min_sdk_version = 26
+build_targets = ["aarch64-linux-android"]
+package_name = "com.natari.chaosdistrict"
+label = "Chaos District"
+version_code = 1
+version_name = "0.1.0"
+assets = "assets/"
+res = "android_res"
+icon = "@mipmap/ic_launcher"
+
+[package.metadata.android.activity_attributes]
+"android:exported" = "true"
+"android:screenOrientation" = "userLandscape"
+"android:configChanges" = "orientation|screenSize|keyboardHidden|screenLayout|uiMode"

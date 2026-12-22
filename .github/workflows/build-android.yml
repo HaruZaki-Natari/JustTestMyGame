@@ -3,138 +3,245 @@ name: Build Chaos District Android APK
 on:
   push:
     branches:
-      - arena/85ca0633-justtestmygame
+      - main
+      - arena/22d731b2-justtestmygame
+    tags:
+      - "v*"
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release v0.1.0 with the APK"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
-  android-debug:
-    runs-on: ubuntu-24.04
-    container:
-      image: barichello/godot-ci:4.3@sha256:8d3a9fc683fcaa5b7d8b1c90fa94318402ebb00edeb5f6e2df4bac46665b98ff
+  test:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install matching Android build tools
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Import Godot project
-        env:
-          HOME: /root
-        run: godot --headless --verbose --path . --editor --quit
+      - name: Install ALSA dev library
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev
 
-      - name: Check GDScript syntax
-        env:
-          HOME: /root
+      - name: Run unit tests
         run: |
           set +e
-          set -u
-          STATUS=0
-          for SCRIPT in $(find scripts tests -name '*.gd' | sort); do
-            LOG_FILE=/tmp/godot-check.log
-            godot --headless --path . --check-only --script "res://$SCRIPT" > "$LOG_FILE" 2>&1
-            CODE=$?
-            if [ "$CODE" -ne 0 ] || grep -q 'Parse Error' "$LOG_FILE"; then
-              echo "::error::$SCRIPT failed Godot check (exit $CODE)"
-              while IFS= read -r line; do
-                echo "::error::$line"
-              done < "$LOG_FILE"
-              STATUS=1
-            fi
-          done
-          exit "$STATUS"
-
-      - name: Headless gameplay smoke test
-        env:
-          HOME: /root
-        run: |
-          set +e
-          set -u
-          LOG_FILE=/tmp/chaos-smoke.log
-          timeout 45s godot --headless --path . --quit-after 600 res://tests/SmokeTest.tscn > "$LOG_FILE" 2>&1
-          STATUS=$?
-          cat "$LOG_FILE"
-          if [ "$STATUS" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:' "$LOG_FILE"; then
-            grep -E 'SCRIPT ERROR|Parse Error|Failed to load|Invalid call|Invalid get|Invalid set|SMOKE_TEST:|ERROR:' "$LOG_FILE" | while IFS= read -r line; do
-              echo "::error::$line"
+          cargo test > "$RUNNER_TEMP/cargo-test.log" 2>&1
+          CODE=$?
+          cat "$RUNNER_TEMP/cargo-test.log"
+          if [ "$CODE" -ne 0 ]; then
+            echo "cargo test failed with exit code $CODE"
+            grep -E "^error(\[|:)|^ *-->" "$RUNNER_TEMP/cargo-test.log" | head -n 120 | while IFS= read -r LINE; do
+              echo "::error file=.github/workflows/build-android.yml::$LINE"
             done
-            echo "::error::Headless gameplay smoke test failed with exit code $STATUS"
-            exit 1
           fi
-          if ! grep -q 'SMOKE_TEST_OK:' "$LOG_FILE"; then
-            echo "::error::Smoke test did not report SMOKE_TEST_OK"
-            exit 1
-          fi
+          exit "$CODE"
 
-      - name: Export signed debug APK
-        env:
-          HOME: /root
-        run: |
-          set +e
-          set -u
-          mkdir -p build/android
-          EXPORT_DIR="$(readlink -f build/android)"
-          LOG_FILE="/tmp/chaos-export.log"
-          godot --headless --verbose --path . --export-debug "Android" "$EXPORT_DIR/ChaosDistrict-v0.1-debug.apk" > "$LOG_FILE" 2>&1
-          STATUS=$?
-          tail -100 "$LOG_FILE"
-          if [ "$STATUS" -ne 0 ]; then
-            echo "::error::Godot export failed with exit code $STATUS"
-            COMPRESSED_LOG=$(gzip -c "$LOG_FILE" | base64 -w 0)
-            echo "::error title=Godot export log gzip base64::$COMPRESSED_LOG"
-          fi
-          exit "$STATUS"
+      - name: Upload cargo log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-test-log
+          path: ${{ runner.temp }}/cargo-test.log
+          if-no-files-found: ignore
 
-      - name: Verify APK signature
+      - name: Report build errors to issue
+        if: failure()
         env:
-          HOME: /root
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set +e
-          set -u
-          APK_FILE=build/android/ChaosDistrict-v0.1-debug.apk
-          APK_SIGNER_DIR="${ANDROID_HOME:-/usr/lib/android-sdk}/build-tools"
-          APKSIGNER="$(command -v apksigner 2>/dev/null)"
-          if [ -z "$APKSIGNER" ]; then
-            APKSIGNER="$(find "$APK_SIGNER_DIR" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          TITLE="CI build errors ${{ github.run_id }}"
+          BODY_FILE="$RUNNER_TEMP/ci-errors.md"
+          sed -e 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/cargo-test.log" > "$RUNNER_TEMP/cargo-test.clean.log"
+          {
+            echo "Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "Commit: ${{ github.sha }}"
+            echo ""
+            echo '```'
+            grep -A 6 -E "^error(\[|:)" "$RUNNER_TEMP/cargo-test.clean.log" | head -n 500
+            echo '```'
+            echo ""
+            echo "Tail:"
+            echo '```'
+            tail -n 80 "$RUNNER_TEMP/cargo-test.clean.log"
+            echo '```'
+          } > "$BODY_FILE"
+          gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body-file "$BODY_FILE" || echo "issue creation failed"
+
+  android:
+    name: Build signed APK (arm64)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK commandline tools
+        run: |
+          set -eo pipefail
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL -o "$RUNNER_TEMP/cmdtools.zip" "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+          unzip -q -o "$RUNNER_TEMP/cmdtools.zip" -d "$ANDROID_HOME/cmdline-tools" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+          rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android platform, build-tools and NDK
+        run: |
+          set -eo pipefail
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "platform-tools" "ndk;25.2.9519653" 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+
+      - name: Link legacy NDK tool names for cargo-quad-apk
+        run: |
+          set -eo pipefail
+          exec > >(tee -a "$RUNNER_TEMP/android.log") 2>&1
+          BIN="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          ls "$BIN" | head -n 40
+          for t in ar ranlib strip nm objcopy addr2line; do
+            if [ -e "$BIN/llvm-$t" ]; then ln -sf "llvm-$t" "$BIN/aarch64-linux-android-$t"; fi
+          done
+          if [ -e "$BIN/aarch64-linux-android26-clang" ]; then
+            ln -sf "aarch64-linux-android26-clang" "$BIN/aarch64-linux-android-clang"
+            ln -sf "aarch64-linux-android26-clang++" "$BIN/aarch64-linux-android-clang++"
           fi
-          echo "APK_FILE=$APK_FILE"
-          if [ ! -s "$APK_FILE" ]; then
-            echo "::error::APK file is missing or empty"
-            exit 1
+          if [ -e "$BIN/ld.lld" ]; then
+            cat > "$BIN/aarch64-linux-android-ld" <<'WRAPPER'
+          #!/bin/bash
+          BIN="$(cd "$(dirname "$0")" && pwd)"
+          SYSROOT="$BIN/../sysroot"
+          exec -a "$0" "$BIN/ld.lld" \
+            -L"$SYSROOT/usr/lib/aarch64-linux-android/26" \
+            -L"$SYSROOT/usr/lib/aarch64-linux-android" \
+            -L"$SYSROOT/usr/lib" \
+            "$@"
+          WRAPPER
+            chmod +x "$BIN/aarch64-linux-android-ld"
           fi
-          stat -c 'APK_SIZE=%s' "$APK_FILE"
-          echo "APKSIGNER=$APKSIGNER"
-          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
-            echo "::error::Android apksigner was not found under $APK_SIGNER_DIR"
-            exit 1
+          ls -la "$BIN" | grep -E "aarch64-linux-android-(ar|ranlib|clang|ld)" || true
+          echo "--- libunwind locations ---"
+          find "$ANDROID_HOME/ndk/25.2.9519653" -name 'libunwind*' 2>/dev/null | head -20
+          TRIPLE_LIB="$BIN/../sysroot/usr/lib/aarch64-linux-android"
+          if [ ! -e "$TRIPLE_LIB/libunwind.a" ]; then
+            "$BIN/llvm-ar" rcs "$TRIPLE_LIB/libunwind.a" || ar rcs "$TRIPLE_LIB/libunwind.a" || true
+            echo "created stub libunwind.a in sysroot triple lib dir"
           fi
-          LOG_FILE=/tmp/chaos-apksigner-verify.log
-          "$APKSIGNER" verify --verbose --print-certs "$APK_FILE" > "$LOG_FILE" 2>&1
-          STATUS=$?
-          cat "$LOG_FILE"
-          if [ "$STATUS" -ne 0 ]; then
-            while IFS= read -r line; do
-              echo "::error::$line"
-            done < "$LOG_FILE"
-            echo "::error::apksigner verify exited with code $STATUS"
-            exit 1
-          fi
-          if ! grep -q 'Number of signers: 1' "$LOG_FILE"; then
-            echo "::error::APK does not contain exactly one verified signer"
-            exit 1
-          fi
-          if ! sha256sum "$APK_FILE"; then
-            echo "::error::Could not calculate APK SHA-256"
-            exit 1
-          fi
-          echo "APK_SIGNATURE_VERIFIED"
+          ls -la "$TRIPLE_LIB/libunwind.a" 2>/dev/null || true
+          ls "$TRIPLE_LIB/" | grep -i unwind || true
+          ls "$TRIPLE_LIB/26/" 2>/dev/null | grep -i unwind || true
+
+      - name: Install Rust (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Install cargo-quad-apk
+        run: |
+          set -eo pipefail
+          cargo install cargo-quad-apk 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+
+      - name: Build release APK
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/25.2.9519653
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/25.2.9519653
+        run: |
+          set -eo pipefail
+          cargo quad-apk build --release 2>&1 | tee -a "$RUNNER_TEMP/android.log"
+
+      - name: Collect and verify APK
+        run: |
+          set -euo pipefail
+          {
+            mkdir -p dist
+            APK_SRC="$(find target/android-artifacts -name '*.apk' -type f 2>/dev/null | sort | tail -n 1)"
+            if [ -z "$APK_SRC" ]; then
+              APK_SRC="$(find target -name '*.apk' -type f 2>/dev/null | sort | tail -n 1)"
+            fi
+            echo "Found APK: $APK_SRC"
+            test -n "$APK_SRC"
+            cp "$APK_SRC" dist/ChaosDistrict-v0.1.0.apk
+            ls -lh dist/ChaosDistrict-v0.1.0.apk
+            unzip -l dist/ChaosDistrict-v0.1.0.apk | grep -E '\.so|classes\.dex|AndroidManifest' || true
+            "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose --print-certs dist/ChaosDistrict-v0.1.0.apk
+          } 2>&1 | tee -a "$RUNNER_TEMP/android.log"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ChaosDistrict-v0.1-Android-debug
-          path: build/android/ChaosDistrict-v0.1-debug.apk
+          name: ChaosDistrict-v0.1.0-Android-arm64
+          path: dist/ChaosDistrict-v0.1.0.apk
           if-no-files-found: error
+
+      - name: Report Android build errors to issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LOG="$RUNNER_TEMP/android.log"
+          [ -f "$LOG" ] || echo "no android.log captured" > "$LOG"
+          sed -e 's/\x1b\[[0-9;]*m//g' "$LOG" > "$RUNNER_TEMP/android.clean.log"
+          BODY_FILE="$RUNNER_TEMP/ci-errors-android.md"
+          {
+            echo "Android job failed. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "Commit: ${{ github.sha }}"
+            echo ""
+            echo '```'
+            grep -E "error|libunwind|stub|undefined|Unable" "$RUNNER_TEMP/android.clean.log" | grep -v "warning" | head -n 120
+            echo '--- tail ---'
+            tail -n 60 "$RUNNER_TEMP/android.clean.log"
+            echo '```'
+          } > "$BODY_FILE"
+          gh issue create --repo "${{ github.repository }}" --title "CI Android build errors ${{ github.run_id }}" --body-file "$BODY_FILE" || echo "issue creation failed"
+
+  release:
+    name: Publish GitHub Release
+    needs: android
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ChaosDistrict-v0.1.0-Android-arm64
+          path: dist
+
+      - name: Publish release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1.0' }}
+          name: Chaos District v0.1.0
+          draft: false
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          files: dist/ChaosDistrict-v0.1.0.apk
